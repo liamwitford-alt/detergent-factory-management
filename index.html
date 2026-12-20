@@ -590,6 +590,8 @@ const labels={dashboard:'لوحة التحكم',products:'المنتجات وا�
 const icons={products:'◈',inventory:'▤',production:'⚙',purchases:'🛒',sales:'▣',expenses:'↗',employees:'♙',accounts:'▧',reports:'▥',settings:'⚙'};
 // Product catalog is stored in Supabase. No demo products are seeded or migrated.
 let products=[];
+let productStockTotals={};
+let pendingStockProductId=null;
 let productUnits=[];
 let productCategories=[];
 const dbTypeToUi={finished_product:'finished',raw_material:'raw',packaging_material:'pack',semi_finished:'semi'};
@@ -872,13 +874,17 @@ async function renderInventory(){
    <div class="field"><label>الوحدة</label><select id="mvUnit" required><option value="">اختر الوحدة</option>${productUnits.map(u=>`<option value="${u.id}">${esc(u.name_ar)}${u.abbreviation?' ('+esc(u.abbreviation)+')':''}</option>`).join('')}</select></div>
    <div class="field"><label>الكمية</label><input id="mvQuantity" type="number" min="0.000001" step="any" required placeholder="أدخل الكمية"></div>
    <div class="field"><label>تكلفة الوحدة (اختياري)</label><input id="mvCost" type="number" min="0" step="any" placeholder="0.00"></div>
-   <div class="field full"><label>ملاحظات (اختياري)</label><input id="mvNotes" placeholder="سبب الحركة أو رقم المستند"></div>
+   <div class="field full"><label>سبب الحركة / ملاحظات *</label><input id="mvNotes" required placeholder="مثال: رصيد افتتاحي أو تصحيح جرد"></div>
    <div class="field full"><button class="btn btn-primary" type="submit">حفظ الحركة وتحديث الرصيد</button></div>
   </form>`}
  </div>
  <div class="panel" style="margin-bottom:16px"><div class="panel-head"><h3>أرصدة المخزون الحالية</h3><span>حسب المخزن والوحدة</span></div><div class="table-wrap"><table><thead><tr><th>الصنف</th><th>المخزن</th><th>الوحدة</th><th>الرصيد</th><th>آخر تحديث</th></tr></thead><tbody>${stockBalances.length?stockBalances.map(b=>`<tr><td><b>${esc(b.products?.name_ar||'صنف غير معروف')}</b></td><td>${esc(b.warehouses?.name_ar||'—')}</td><td>${esc(b.units?.name_ar||b.units?.abbreviation||'—')}</td><td><b>${Number(b.quantity).toLocaleString('en-US',{maximumFractionDigits:4})}</b></td><td>${b.updated_at?new Date(b.updated_at).toLocaleString('ar-EG'): '—'}</td></tr>`).join(''):`<tr><td colspan="5"><div class="empty-state">لا توجد أرصدة حتى الآن. ستظهر هنا بعد تسجيل أول حركة واردة.</div></td></tr>`}</tbody></table></div></div>
  <div class="panel"><div class="panel-head"><h3>سجل حركات المخزون</h3><span>آخر 50 حركة</span></div><div class="table-wrap"><table><thead><tr><th>التاريخ</th><th>الصنف</th><th>المخزن</th><th>نوع الحركة</th><th>الكمية</th><th>التكلفة/وحدة</th><th>ملاحظات</th></tr></thead><tbody>${stockMovements.length?stockMovements.map(m=>`<tr><td>${new Date(m.movement_date).toLocaleString('ar-EG')}</td><td>${esc(m.products?.name_ar||'—')}</td><td>${esc(m.warehouses?.name_ar||'—')}</td><td>${esc(movementLabels[m.movement_type]||m.movement_type)}</td><td>${Number(m.quantity).toLocaleString('en-US',{maximumFractionDigits:4})}</td><td>${m.unit_cost==null?'—':Number(m.unit_cost).toLocaleString('en-US',{maximumFractionDigits:4})+' ج.م'}</td><td>${esc(m.notes||'—')}</td></tr>`).join(''):`<tr><td colspan="7"><div class="empty-state">لا توجد حركات مسجلة حتى الآن.</div></td></tr>`}</tbody></table></div></div>`;
  if(document.getElementById('stItemsBody'))addStockTransferRow();
+ if(pendingStockProductId){
+  const productSelect=document.getElementById('mvProduct'),warehouseSelect=document.getElementById('mvWarehouse'),notes=document.getElementById('mvNotes'),type=document.getElementById('mvType');
+  if(productSelect&&[...productSelect.options].some(o=>o.value===pendingStockProductId)){productSelect.value=pendingStockProductId;syncMovementUnit();if(warehouseSelect&&warehouseSelect.options.length>1)warehouseSelect.value=activeWarehouses[0]?.id||'';if(type)type.value='adjustment_in';if(notes)notes.value='رصيد افتتاحي - إدخال أول كمية للصنف';document.getElementById('mvQuantity')?.focus();document.getElementById('stockMovementForm')?.scrollIntoView({behavior:'smooth',block:'center'});pendingStockProductId=null;}
+ }
 }
 function addStockTransferRow(){const body=document.getElementById('stItemsBody');if(!body)return;const tr=document.createElement('tr');tr.innerHTML=`<td><select class="stProduct" required style="min-width:150px"><option value="">اختر الصنف</option>${products.map(p=>`<option value="${p.id}" data-unit="${p.base_unit_id||''}">${esc(p.name_ar)}</option>`).join('')}</select><select class="stUnit" required style="margin-top:5px;min-width:150px">${productUnits.map(u=>`<option value="${u.id}">${esc(u.name_ar)}${u.abbreviation?' ('+esc(u.abbreviation)+')':''}</option>`).join('')}</select></td><td><input class="stQty" type="number" min="0.000001" step="any" value="1" required style="width:90px"></td><td><input class="stCost" type="number" min="0" step="any" placeholder="تلقائي من تكلفة المخزون" style="width:170px"></td><td><button type="button" class="tiny-btn" onclick="this.closest('tr').remove()">حذف</button></td>`;body.appendChild(tr);const product=tr.querySelector('.stProduct'),unit=tr.querySelector('.stUnit');product.addEventListener('change',()=>{const id=product.selectedOptions[0]?.dataset.unit;if(id&&[...unit.options].some(o=>o.value===id))unit.value=id})}
 async function submitStockTransfer(e){e.preventDefault();const btn=e.submitter;btn.disabled=true;try{const source=document.getElementById('stSource').value,destination=document.getElementById('stDestination').value;if(!source||!destination||source===destination)throw new Error('اختر مخزنين مختلفين.');const items=[...document.querySelectorAll('#stItemsBody tr')].map(tr=>({product_id:tr.querySelector('.stProduct').value,unit_id:tr.querySelector('.stUnit').value,quantity:Number(tr.querySelector('.stQty').value),unit_cost:tr.querySelector('.stCost').value===''?null:Number(tr.querySelector('.stCost').value)}));if(!items.length||items.some(i=>!i.product_id||!i.unit_id||!Number.isFinite(i.quantity)||i.quantity<=0||(i.unit_cost!==null&&(!Number.isFinite(i.unit_cost)||i.unit_cost<0))))throw new Error('راجع الأصناف والكميات والتكاليف.');const {data,error}=await supabaseClient.rpc('create_stock_transfer',{p_source_warehouse_id:source,p_destination_warehouse_id:destination,p_transfer_date:document.getElementById('stDate').value,p_notes:document.getElementById('stNotes').value.trim()||null,p_items:items});if(error)throw error;toast('تم حفظ التحويل كمسودة. لم يتغير المخزون بعد.');await renderInventory()}catch(err){toast('تعذر حفظ التحويل: '+err.message)}finally{btn.disabled=false}}
@@ -929,6 +935,18 @@ async function loadProducts(){
  if(error)throw new Error('تعذر تحميل الأصناف: '+error.message);
  products=(data||[]).map(p=>({id:p.id,name:p.name_ar,code:p.sku||'',type:dbTypeToUi[p.product_type]||p.product_type,unitId:p.base_unit_id,unit:p.base_unit,categoryId:p.category_id,cost:Number(p.standard_cost||0),salePrice:p.default_sale_price==null?null:Number(p.default_sale_price),purchasable:!!p.is_purchasable,sellable:!!p.is_sellable,manufacturable:!!p.is_manufacturable,active:p.is_active}));
 }
+async function loadProductStockTotals(){
+ const {data,error}=await supabaseClient.from('stock_balances').select('product_id,unit_id,quantity');
+ if(error)throw new Error('تعذر تحميل أرصدة الأصناف: '+error.message);
+ productStockTotals={};
+ (data||[]).forEach(row=>{productStockTotals[row.product_id]??={};productStockTotals[row.product_id][row.unit_id]=(productStockTotals[row.product_id][row.unit_id]||0)+Number(row.quantity||0)});
+}
+function formatProductStock(product){
+ const balances=productStockTotals[product.id]||{};
+ const entries=Object.entries(balances).filter(([,qty])=>Math.abs(qty)>0.0000001);
+ if(!entries.length)return `0 ${esc(unitLabel(product.unitId,product.unit))}`;
+ return entries.map(([unitId,qty])=>`${Number(qty).toLocaleString('en-US',{maximumFractionDigits:4})} ${esc(unitLabel(unitId,product.unit))}`).join(' / ');
+}
 // Production module: recipes, work orders, material issue and finished-goods receipt.
 let productionProducts=[],productionWarehouses=[],productionBoms=[],productionOrders=[],productionUnits=[];
 async function loadProductionData(){
@@ -960,7 +978,7 @@ async function saveProductionBom(e){
   const components=[...document.querySelectorAll('.bom-component-row')].map(row=>{const sel=row.querySelector('.bom-component-product');const p=productionProducts.find(x=>x.id===sel.value);return {product_id:sel.value,unit_id:p?.base_unit_id,quantity:Number(row.querySelector('.bom-component-qty').value),waste_percentage:Number(row.querySelector('.bom-component-waste').value||0)}});
   if(!product)throw new Error('اختر المنتج التام');if(!components.length)throw new Error('أضف مكوناً واحداً على الأقل');
   const {data,error}=await supabaseClient.rpc('create_bom',{p_product_id:productId,p_output_quantity:Number(document.getElementById('bomOutputQty').value),p_notes:document.getElementById('bomNotes').value.trim()||null,p_components:components});
-  if(error)throw error;toast('تم حفظ وصفة الإنتاج وتفعيلها');await renderProduction();
+  if(error)throw error;toast('أنت تاجر فاجر');await renderProduction();
  }catch(err){toast('تعذر حفظ الوصفة: '+err.message);console.error(err);if(btn){btn.disabled=false;btn.textContent='حفظ وتفعيل الوصفة'}}
 }
 async function createProductionOrder(e){
@@ -1130,7 +1148,7 @@ async function renderEmployees(){const root=document.getElementById('content');r
 async function renderProducts(){
  const root=document.getElementById('content');
  root.innerHTML=`<div class="page-head"><div><h1>المنتجات والخامات</h1><p>كتالوج الأصناف المحفوظ فعلياً في قاعدة بيانات المصنع.</p></div><button class="btn btn-primary" onclick="openProductModal()">＋ إضافة صنف</button></div><div class="panel"><div style="padding:18px;color:var(--muted)">جارٍ تحميل الأصناف من قاعدة البيانات...</div></div>`;
- try{await Promise.all([loadProductLookups(),loadProducts()]);}
+ try{await Promise.all([loadProductLookups(),loadProducts()]);await loadProductStockTotals();}
  catch(err){root.innerHTML=`<div class="page-head"><div><h1>المنتجات والخامات</h1><p>تعذر تحميل بيانات الكتالوج.</p></div><button class="btn btn-light" onclick="renderProducts()">إعادة المحاولة</button></div><div class="page-placeholder"><h2>خطأ في الاتصال بقاعدة البيانات</h2><p>${esc(err.message)}</p></div>`;console.error(err);return;}
  root.innerHTML=`<div class="page-head"><div><h1>المنتجات والخامات</h1><p>إدارة كتالوج الأصناف والوحدات والتكلفة والتصنيفات.</p></div><button class="btn btn-primary" onclick="openProductModal()">＋ إضافة صنف</button></div>
  <div class="stats">
@@ -1140,15 +1158,15 @@ async function renderProducts(){
   <div class="stat"><div class="stat-top"><span>الأصناف المؤرشفة</span><span class="stat-icon" style="background:var(--red-soft);color:#c44f4f">!</span></div><strong>${products.filter(x=>!x.active).length}</strong><small>أصناف غير نشطة</small></div>
  </div>
  <div class="panel"><div class="products-toolbar"><input class="searchbox" id="productSearch" placeholder="ابحث باسم الصنف أو الكود..." oninput="filterProducts()"><select class="filter-select" id="productTypeFilter" onchange="filterProducts()"><option value="all">كل الأنواع</option><option value="finished">منتج نهائي</option><option value="raw">خامة</option><option value="pack">تعبئة وتغليف</option><option value="semi">نصف مصنع</option></select><select class="filter-select" id="productStatusFilter" onchange="filterProducts()"><option value="active">الأصناف النشطة</option><option value="archived">الأرشيف</option><option value="all">الكل</option></select></div>
- <div class="table-wrap"><table class="product-table"><thead><tr><th>الصنف</th><th>النوع</th><th>الوحدة</th><th>التصنيف</th><th>التكلفة القياسية</th><th>سعر البيع الافتراضي</th><th>الحالة</th><th>الإجراءات</th></tr></thead><tbody id="productsBody"></tbody></table></div></div>
- <p style="font-size:10px;color:var(--muted);margin:10px 4px">البيانات المعروضة تُقرأ مباشرة من Supabase. أرصدة المخزون وحد إعادة الطلب سيتم ربطهما في شاشة المخزون، ولا يتم تخزينهما ضمن بيانات الصنف.</p>`;
+ <div class="table-wrap"><table class="product-table"><thead><tr><th>الصنف</th><th>النوع</th><th>الوحدة</th><th>الرصيد الحالي</th><th>التصنيف</th><th>التكلفة القياسية</th><th>سعر البيع الافتراضي</th><th>الحالة</th><th>الإجراءات</th></tr></thead><tbody id="productsBody"></tbody></table></div></div>
+ <p style="font-size:10px;color:var(--muted);margin:10px 4px">البيانات المعروضة تُقرأ مباشرة من Supabase. الرصيد الحالي هو مجموع أرصدة الصنف في جميع المخازن. إضافة الصنف لا تنشئ كمية تلقائياً؛ استخدم «إضافة كمية» لتسجيل رصيد البداية.</p>`;
  filterProducts();
 }
 function filterProducts(){
  const q=(document.getElementById('productSearch')?.value||'').trim().toLowerCase(),type=document.getElementById('productTypeFilter')?.value||'all',status=document.getElementById('productStatusFilter')?.value||'active';
  const list=products.filter(p=>(status==='all'||(status==='archived'?!p.active:p.active))&&(type==='all'||p.type===type)&&(!q||p.name.toLowerCase().includes(q)||p.code.toLowerCase().includes(q)));
  const body=document.getElementById('productsBody');if(!body)return;
- body.innerHTML=list.length?list.map(p=>`<tr><td><span class="product-name">${esc(p.name)}</span><span class="product-sub">${esc(p.code||'بدون كود')}</span></td><td><span class="type-pill ${p.type==='raw'?'type-raw':p.type==='pack'?'type-pack':p.type==='semi'?'type-semi':''}">${typeName(p.type)}</span></td><td>${esc(unitLabel(p.unitId,p.unit))}</td><td>${esc(categoryLabel(p.categoryId))}</td><td>${Number(p.cost).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2})} ج.م</td><td>${p.salePrice==null?'—':Number(p.salePrice).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2})+' ج.م'}</td><td><span class="status ${p.active?'paid':'pending'}">${p.active?'نشط':'مؤرشف'}</span></td><td><div class="row-actions">${p.active?`<button class="tiny-btn" onclick="editProduct('${p.id}')">تعديل</button><button class="tiny-btn" onclick="archiveProduct('${p.id}')">أرشفة</button>`:`<button class="tiny-btn" onclick="restoreProduct('${p.id}')">استعادة</button>`}</div></td></tr>`).join(''):`<tr><td colspan="8"><div class="empty-state">لا توجد أصناف مطابقة لبحثك.</div></td></tr>`;
+ body.innerHTML=list.length?list.map(p=>`<tr><td><span class="product-name">${esc(p.name)}</span><span class="product-sub">${esc(p.code||'بدون كود')}</span></td><td><span class="type-pill ${p.type==='raw'?'type-raw':p.type==='pack'?'type-pack':p.type==='semi'?'type-semi':''}">${typeName(p.type)}</span></td><td>${esc(unitLabel(p.unitId,p.unit))}</td><td><b>${formatProductStock(p)}</b></td><td>${esc(categoryLabel(p.categoryId))}</td><td>${Number(p.cost).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2})} ج.م</td><td>${p.salePrice==null?'—':Number(p.salePrice).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2})+' ج.م'}</td><td><span class="status ${p.active?'paid':'pending'}">${p.active?'نشط':'مؤرشف'}</span></td><td><div class="row-actions">${p.active?`<button class="tiny-btn" onclick="editProduct('${p.id}')">تعديل</button><button class="tiny-btn" onclick="addProductStock('${p.id}')">＋ إضافة كمية</button><button class="tiny-btn" onclick="archiveProduct('${p.id}')">أرشفة</button><button class="tiny-btn" style="color:#c44f4f;border-color:#efcaca;font-weight:800" title="حذف نهائي إذا لم يرتبط الصنف بحركات" onclick="deleteProduct('${p.id}')">X</button>`:`<button class="tiny-btn" onclick="restoreProduct('${p.id}')">استعادة</button><button class="tiny-btn" style="color:#c44f4f;border-color:#efcaca;font-weight:800" title="حذف نهائي إذا لم يرتبط الصنف بحركات" onclick="deleteProduct('${p.id}')">X</button>`}</div></td></tr>`).join(''):`<tr><td colspan="9"><div class="empty-state">لا توجد أصناف مطابقة لبحثك.</div></td></tr>`;
 }
 function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 function fillProductSelects(p=null){
@@ -1165,6 +1183,13 @@ function editProduct(id){const p=products.find(x=>x.id===id);if(p)openProductMod
 async function setProductActive(id,active){const {error}=await supabaseClient.from('products').update({is_active:active,updated_at:new Date().toISOString()}).eq('id',id);if(error)throw error;await loadProducts();renderProducts();toast(active?'تمت استعادة الصنف':'تمت أرشفة الصنف')}
 async function archiveProduct(id){if(!confirm('أرشفة الصنف؟ سيظل محفوظاً ولن يظهر ضمن الأصناف النشطة.'))return;try{await setProductActive(id,false)}catch(e){toast('تعذر أرشفة الصنف: '+e.message)}}
 async function restoreProduct(id){try{await setProductActive(id,true)}catch(e){toast('تعذر استعادة الصنف: '+e.message)}}
+async function deleteProduct(id){
+ const p=products.find(x=>x.id===id);if(!p)return;
+ if(!confirm(`حذف الصنف «${p.name}» نهائياً؟\n\nلن يتم الحذف إلا إذا لم يكن الصنف مستخدماً في أي رصيد أو حركة مخزون أو فاتورة أو وصفة إنتاج. هذا الإجراء لا يمكن التراجع عنه.`))return;
+ try{const {error}=await supabaseClient.from('products').delete().eq('id',id);if(error){if(error.code==='23503'||/foreign key|violates/i.test(error.message||''))throw new Error('لا يمكن حذف هذا الصنف لأنه مرتبط بسجل آخر (مثل رصيد أو حركة أو فاتورة أو وصفة إنتاج). استخدم الأرشفة بدلاً من الحذف.');throw error;}toast('تم حذف الصنف نهائياً');await loadProducts();await loadProductStockTotals();renderProducts()}catch(e){toast('تعذر حذف الصنف: '+e.message)}
+}
+function addProductStock(id){pendingStockProductId=id;go('inventory')}
+
 document.getElementById('productForm').addEventListener('submit',async e=>{
  e.preventDefault();const submit=e.submitter; if(submit){submit.disabled=true;submit.textContent='جارٍ الحفظ...'}
  try{
