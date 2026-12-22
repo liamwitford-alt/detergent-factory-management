@@ -69,7 +69,7 @@ begin
       and later.warehouse_id = v_movement.warehouse_id
       and later.unit_id = v_movement.unit_id
       and later.id <> v_movement.id
-      and later.created_at > v_movement.created_at
+      and later.created_at >= v_movement.created_at
   ) then
     raise exception 'لا يمكن إلغاء هذا الإدخال لوجود حركات مخزون لاحقة للصنف نفسه في هذا المخزن. راجع الحركات أو استخدم تصحيح الرصيد.';
   end if;
