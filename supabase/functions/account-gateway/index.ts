@@ -16,7 +16,7 @@ const categories = new Set([
 const categoryLabels: Record<string, string> = {
   employee_payroll: "الرواتب والخصومات",
   employee_advances: "السلف والقروض",
-  employee_private_records: "ملفات الموظفين والجزاءات والإجازات",
+  employee_private_records: "بيانات الموظفين والحضور والملفات والجزاءات والإجازات",
   financial_reports: "التقارير المالية",
 };
 
