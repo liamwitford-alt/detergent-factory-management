@@ -730,7 +730,7 @@ const paymentLabels={cash:'نقدي',bank_transfer:'تحويل بنكي',wallet:
 const money=n=>Number(n||0).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2})+' ج.م';
 async function loadExpensesData(){
  const [er,cr,br,pr,branches]=await Promise.all([
-  supabaseClient.from('expenses').select('id,expense_number,category_id,description,expense_date,amount,payment_method,payment_status,cash_bank_account_id,journal_entry_id,reference_number,is_direct_labor,notes,created_at').order('expense_date',{ascending:false}).order('created_at',{ascending:false}),
+  supabaseClient.from('expenses').select('id,expense_number,category_id,branch_id,description,expense_date,amount,payment_method,payment_status,cash_bank_account_id,journal_entry_id,reference_number,is_direct_labor,notes,created_at').order('expense_date',{ascending:false}).order('created_at',{ascending:false}),
   supabaseClient.from('expense_categories').select('id,name_ar,is_active,is_direct_labor,description').eq('is_active',true).order('name_ar'),
   supabaseClient.from('cash_bank_accounts').select('id,account_name_ar,account_type,is_active').eq('is_active',true).order('account_name_ar'),
   supabaseClient.from('expense_payments').select('expense_id,amount,payment_date'),
@@ -828,10 +828,10 @@ document.getElementById('expenseForm').addEventListener('submit',async e=>{
 document.getElementById('expenseModal').addEventListener('click',e=>{if(e.target.id==='expenseModal')closeExpenseModal()});
 
 // Inventory module: live warehouse, balance and movement data from Supabase.
-let warehouses=[], stockBalances=[], stockMovements=[], stockTransfers=[], stockTransferItems=[], stockTransferSettlements=[], companyBranches=[];
+let warehouses=[], stockBalances=[], stockMovements=[], stockTransfers=[], stockTransferItems=[], stockTransferSettlements=[], companyBranches=[], transportationCosts=[];
 const movementLabels={purchase:'استلام مشتريات',production_in:'إضافة من الإنتاج',production_out:'صرف للإنتاج',sale:'صرف مبيعات',transfer_in:'استلام تحويل',transfer_out:'صرف تحويل',adjustment_in:'تسوية زيادة',adjustment_out:'تسوية نقص',return_in:'مرتجع وارد',return_out:'مرتجع صادر'};
 async function loadInventoryData(){
- const [w,p,u,b,m,t,ti,br,sett]=await Promise.all([
+ const [w,p,u,b,m,t,ti,br,sett,tc]=await Promise.all([
   supabaseClient.from('warehouses').select('*').order('name_ar'),
   supabaseClient.from('products').select('id,name_ar,sku,base_unit,base_unit_id,product_type,is_active').eq('is_active',true).order('name_ar'),
   supabaseClient.from('units').select('id,name_ar,abbreviation,unit_category').eq('is_active',true).order('name_ar'),
@@ -840,10 +840,11 @@ async function loadInventoryData(){
   supabaseClient.from('stock_transfers').select('id,transfer_number,source_warehouse_id,destination_warehouse_id,transfer_date,status,notes,created_at,transfer_mode,branch_id,settlement_status').order('created_at',{ascending:false}).limit(30),
   supabaseClient.from('stock_transfer_items').select('id,stock_transfer_id,product_id,unit_id,quantity,unit_cost,internal_unit_price,products(name_ar),units(name_ar,abbreviation)'),
   supabaseClient.from('company_branches').select('id,branch_code,branch_name_ar,branch_type,is_active').eq('is_active',true).order('branch_code'),
-  supabaseClient.from('branch_transfer_settlements').select('id,stock_transfer_item_id,settlement_type,quantity,sales_invoice_id,settlement_date')
+  supabaseClient.from('branch_transfer_settlements').select('id,stock_transfer_item_id,settlement_type,quantity,sales_invoice_id,settlement_date'),
+  supabaseClient.from('transportation_costs').select('id,transport_number,transport_date,purpose,cost_treatment,branch_id,from_location,to_location,carrier_name,amount,status,notes').order('transport_date',{ascending:false}).limit(50)
  ]);
- for(const [r,label] of [[w,'المخازن'],[p,'الأصناف'],[u,'الوحدات'],[b,'الأرصدة'],[m,'حركات المخزون'],[t,'التحويلات'],[ti,'أصناف التحويلات'],[br,'الفروع'],[sett,'تسويات العهدة']])if(r.error)throw new Error('تعذر تحميل '+label+': '+r.error.message);
- warehouses=w.data||[]; products=p.data||[]; productUnits=u.data||[]; stockBalances=b.data||[]; stockMovements=m.data||[]; stockTransfers=t.data||[]; stockTransferItems=ti.data||[]; companyBranches=br.data||[]; stockTransferSettlements=sett.data||[];
+ for(const [r,label] of [[w,'المخازن'],[p,'الأصناف'],[u,'الوحدات'],[b,'الأرصدة'],[m,'حركات المخزون'],[t,'التحويلات'],[ti,'أصناف التحويلات'],[br,'الفروع'],[sett,'تسويات العهدة'],[tc,'تكاليف النقل']])if(r.error)throw new Error('تعذر تحميل '+label+': '+r.error.message);
+ warehouses=w.data||[]; products=p.data||[]; productUnits=u.data||[]; stockBalances=b.data||[]; stockMovements=m.data||[]; stockTransfers=t.data||[]; stockTransferItems=ti.data||[]; companyBranches=br.data||[]; stockTransferSettlements=sett.data||[]; transportationCosts=tc.data||[];
 }
 async function renderInventory(){
  const root=document.getElementById('content');
@@ -877,7 +878,23 @@ async function renderInventory(){
   <p style="font-size:11px;color:var(--muted);line-height:1.8">سعر التحويل الداخلي قيمة إدارية لتوزيع نتيجة النشاط فقط؛ لا ينشئ فاتورة ضريبية أو قيد إيراد تلقائياً. بضاعة الأمانة تحتاج تسوية كميات البيع والمرتجعات بعد تسجيل فواتير البيع.</p>
   <div class="table-wrap" style="margin-top:14px"><table><thead><tr><th>رقم</th><th>النوع</th><th>الفرع</th><th>من</th><th>إلى</th><th>التاريخ</th><th>الأصناف</th><th>التسوية</th><th>الحالة</th><th>إجراء</th></tr></thead><tbody>${stockTransfers.length?stockTransfers.map(t=>{const src=warehouses.find(w=>w.id===t.source_warehouse_id),dst=warehouses.find(w=>w.id===t.destination_warehouse_id),items=stockTransferItems.filter(i=>i.stock_transfer_id===t.id);const mode={internal_sale:'سعر داخلي',consignment:'أمانة',administrative:'إداري'}[t.transfer_mode]||'إداري';const settle=t.transfer_mode==='consignment'?({pending:'معلقة',partial:'جزئية',settled:'مكتملة'}[t.settlement_status]||'معلقة'):'—';return `<tr><td><b>#${esc(t.transfer_number)}</b></td><td>${mode}</td><td>${esc(companyBranches.find(b=>b.id===t.branch_id)?.branch_name_ar||'—')}</td><td>${esc(src?.name_ar||'—')}</td><td>${esc(dst?.name_ar||'—')}</td><td>${esc(t.transfer_date)}</td><td>${items.length} صنف</td><td>${settle}</td><td><span class="status ${t.status==='posted'?'paid':'pending'}">${t.status==='posted'?'مرحّل':t.status==='cancelled'?'ملغي':t.status==='approved'?'معتمد':'مسودة'}</span></td><td>${t.status==='draft'||t.status==='approved'? `<button class="tiny-btn" onclick="postStockTransfer('${t.id}')">ترحيل</button>`:`${t.transfer_mode==='consignment'&&t.status==='posted'?'<button class="tiny-btn" onclick="settleBranchTransfer(\''+t.id+'\')">تسوية الأمانة</button> ':''}<button class="tiny-btn" onclick="viewStockTransfer('${t.id}')">التفاصيل</button>`}</td></tr>`}).join(''):'<tr><td colspan="10"><div class="empty-state">لا توجد تحويلات حتى الآن.</div></td></tr>'}</tbody></table></div>
  </div>
- <div class="panel" style="margin-bottom:16px"><div class="panel-head"><h3>تسجيل حركة مخزون</h3><span>تُحدّث الرصيد وتسجل الحركة في عملية واحدة</span></div>
+ <div class="panel" style="margin-bottom:16px"><div class="panel-head"><h3>سجل النقل والتوصيل</h3><span>تسجيل الرحلات وأجرتها وربطها بمركز النشاط</span></div>
+ <form class="form-grid" onsubmit="saveTransportationCost(event)">
+  <div class="field"><label>نوع الرحلة *</label><select id="tcPurpose" required><option value="raw_material_inbound">نقل خامات من المورد للمصنع</option><option value="factory_to_branch">نقل منتجات من المصنع للفرع</option><option value="wholesale_delivery">توصيل طلب جملة</option><option value="other">نقل آخر</option></select></div>
+  <div class="field"><label>معالجة التكلفة *</label><select id="tcTreatment" required><option value="inventory_acquisition">تكلفة اقتناء مخزون (تحتاج توزيعاً على الأصناف)</option><option value="operating_expense">مصروف نقل وتشغيل</option></select></div>
+  <div class="field"><label>مركز النشاط</label><select id="tcBranch"><option value="">غير محدد</option>${companyBranches.map(b=>`<option value="${b.id}">${esc(b.branch_name_ar)}</option>`).join('')}</select></div>
+  <div class="field"><label>التاريخ *</label><input id="tcDate" type="date" value="${todayISO()}" required></div>
+  <div class="field"><label>من</label><input id="tcFrom" maxlength="250" placeholder="المورد / المصنع / الفرع"></div>
+  <div class="field"><label>إلى</label><input id="tcTo" maxlength="250" placeholder="المصنع / الفرع / العميل"></div>
+  <div class="field"><label>الناقل أو السائق</label><input id="tcCarrier" maxlength="150"></div>
+  <div class="field"><label>الأجرة بالجنيه *</label><input id="tcAmount" type="number" min="0.01" step="0.01" required></div>
+  <div class="field full"><label>ملاحظات أو رقم مرجعي</label><input id="tcNotes" maxlength="500"></div>
+  <div class="field full"><button class="btn btn-primary" type="submit">حفظ سجل النقل كمسودة</button></div>
+ </form>
+ <p style="font-size:11px;color:var(--muted);line-height:1.8">السجل يوثق رحلة النقل فقط. تكلفة نقل الخامات لا تدخل تلقائياً في تكلفة المخزون حتى يتم توزيعها على الأصناف، ومصروف النقل لا يدخل في التقرير المحاسبي قبل ربطه بمصروف مرحّل.</p>
+ <div class="table-wrap"><table><thead><tr><th>رقم</th><th>التاريخ</th><th>النوع</th><th>المسار</th><th>الناقل</th><th>المركز</th><th>المعالجة</th><th>الأجرة</th><th>الحالة</th><th>الإجراء</th></tr></thead><tbody>${transportationCosts.length?transportationCosts.map(t=>`<tr><td>#${t.transport_number}</td><td>${t.transport_date}</td><td>${({raw_material_inbound:'نقل خامات',factory_to_branch:'للفرع',wholesale_delivery:'توصيل جملة',other:'أخرى'}[t.purpose]||'أخرى')}</td><td>${esc((t.from_location||'—')+' ← '+(t.to_location||'—'))}</td><td>${esc(t.carrier_name||'—')}</td><td>${esc(companyBranches.find(b=>b.id===t.branch_id)?.branch_name_ar||'—')}</td><td>${t.cost_treatment==='inventory_acquisition'?'اقتناء مخزون':'مصروف تشغيلي'}</td><td>${money(t.amount)}</td><td>${t.status==='posted'?'مرحل':t.status==='cancelled'?'ملغي':'مسودة'}</td><td>${t.status==='draft'&&t.cost_treatment==='operating_expense'?'<button class="tiny-btn" onclick="linkTransportationExpense(\''+t.id+'\')">ربط بمصروف مرحّل</button>':'—'}</td></tr>`).join(''):'<tr><td colspan="10"><div class="empty-state">لا توجد رحلات نقل مسجلة.</div></td></tr>'}</tbody></table></div>
+</div>
+<div class="panel" style="margin-bottom:16px"><div class="panel-head"><h3>تسجيل حركة مخزون</h3><span>تُحدّث الرصيد وتسجل الحركة في عملية واحدة</span></div>
   ${!activeWarehouses.length?'<div class="empty-state">أضف مخزنًا نشطًا أولًا لتتمكن من تسجيل الحركات.</div>':!products.length?'<div class="empty-state">أضف أصنافًا نشطة أولًا من قسم المنتجات والخامات.</div>':`
   <form id="stockMovementForm" class="form-grid" onsubmit="submitStockMovement(event)">
    <div class="field"><label>الصنف</label><select id="mvProduct" required onchange="syncMovementUnit()"><option value="">اختر الصنف</option>${products.map(p=>`<option value="${p.id}" data-unit="${p.base_unit_id||''}">${esc(p.name_ar)}${p.sku?' — '+esc(p.sku):''}</option>`).join('')}</select></div>
@@ -932,6 +949,25 @@ async function setWarehouseActive(id,active){const {error}=await supabaseClient.
 async function archiveWarehouse(id){if(!confirm('أرشفة هذا المخزن؟ ستظل حركاته وأرصدته محفوظة.'))return;try{await setWarehouseActive(id,false)}catch(e){toast('تعذر أرشفة المخزن: '+e.message)}}
 async function restoreWarehouse(id){try{await setWarehouseActive(id,true)}catch(e){toast('تعذر استعادة المخزن: '+e.message)}}
 function syncMovementUnit(){const sel=document.getElementById('mvProduct'),unit=document.getElementById('mvUnit');if(!sel||!unit)return;const id=sel.options[sel.selectedIndex]?.dataset.unit;if(id&&Array.from(unit.options).some(o=>o.value===id))unit.value=id}
+async function saveTransportationCost(e){
+ e.preventDefault();const btn=e.submitter;if(btn){btn.disabled=true;btn.textContent='جارٍ الحفظ...'}
+ try{
+  const amount=Number(document.getElementById('tcAmount').value);
+  if(!Number.isFinite(amount)||amount<=0)throw new Error('أدخل أجرة نقل صحيحة.');
+  const payload={transport_date:document.getElementById('tcDate').value,purpose:document.getElementById('tcPurpose').value,cost_treatment:document.getElementById('tcTreatment').value,branch_id:document.getElementById('tcBranch').value||null,from_location:document.getElementById('tcFrom').value.trim()||null,to_location:document.getElementById('tcTo').value.trim()||null,carrier_name:document.getElementById('tcCarrier').value.trim()||null,amount,notes:document.getElementById('tcNotes').value.trim()||null,status:'draft',created_by:(await supabaseClient.auth.getUser()).data.user?.id||null};
+  const {error}=await supabaseClient.from('transportation_costs').insert(payload);if(error)throw error;
+  toast('تم حفظ سجل النقل كمسودة');await renderInventory();
+ }catch(err){toast('تعذر حفظ سجل النقل: '+err.message);if(btn){btn.disabled=false;btn.textContent='حفظ سجل النقل كمسودة'}}
+}
+async function linkTransportationExpense(id){
+ const row=transportationCosts.find(x=>x.id===id);if(!row)return;
+ const number=prompt('اكتب رقم المصروف الذي تم ترحيله محاسبياً بنفس القيمة ('+money(row.amount)+').');
+ if(number===null)return;
+ const {data,error}=await supabaseClient.from('expenses').select('id,expense_number,amount,branch_id,journal_entry_id').eq('expense_number',Number(number)).maybeSingle();
+ if(error||!data){toast('لم يتم العثور على المصروف.');return}
+ if(!data.journal_entry_id||Math.abs(Number(data.amount)-Number(row.amount))>0.01||(row.branch_id&&data.branch_id!==row.branch_id)){toast('يجب أن يكون المصروف مرحلاً وبنفس القيمة ومركز النشاط.');return}
+ try{const {error:rpcError}=await supabaseClient.rpc('link_transportation_cost_expense',{p_transportation_cost_id:id,p_expense_id:data.id});if(rpcError)throw rpcError;toast('تم ربط رحلة النقل بالمصروف المرحّل دون تكرار احتسابها.');await renderInventory()}catch(err){toast('تعذر ربط المصروف: '+err.message)}
+}
 async function submitStockMovement(e){e.preventDefault();const btn=e.submitter;if(btn){btn.disabled=true;btn.textContent='جارٍ تسجيل الحركة...'}try{const type=document.getElementById('mvType').value;const args={p_product_id:document.getElementById('mvProduct').value,p_warehouse_id:document.getElementById('mvWarehouse').value,p_unit_id:document.getElementById('mvUnit').value,p_movement_type:type,p_quantity:Number(document.getElementById('mvQuantity').value),p_unit_cost:document.getElementById('mvCost').value===''?null:Number(document.getElementById('mvCost').value),p_movement_date:new Date().toISOString(),p_notes:document.getElementById('mvNotes').value.trim()||null,p_reference_id:null};if(!args.p_notes)throw new Error('اكتب سبب التسوية قبل الحفظ.');if(type==='adjustment_in'&&args.p_unit_cost===null)throw new Error('أدخل تكلفة الوحدة عند زيادة المخزون.');const {data,error}=await supabaseClient.rpc('record_stock_adjustment',{p_product_id:args.p_product_id,p_warehouse_id:args.p_warehouse_id,p_unit_id:args.p_unit_id,p_movement_type:args.p_movement_type,p_quantity:args.p_quantity,p_unit_cost:args.p_unit_cost,p_movement_date:args.p_movement_date,p_notes:args.p_notes});if(error)throw error;toast('تم تسجيل الحركة وتحديث الرصيد بنجاح');await renderInventory()}catch(err){toast('تعذر تسجيل الحركة: '+err.message);console.error('Stock movement failed:',err);if(btn){btn.disabled=false;btn.textContent='حفظ الحركة وتحديث الرصيد'}}}
 
 
