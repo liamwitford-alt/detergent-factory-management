@@ -193,11 +193,14 @@ async function createViewer(admin: ReturnType<typeof createAdminClient>, body: R
   if (createError || !created.user) throw new Error(createError?.message ?? "تعذر إنشاء حساب المستخدم.");
 
   try {
-    const { error: profileError } = await admin
+    const { data: updatedProfile, error: profileError } = await admin
       .from("profiles")
       .update({ role: "viewer", full_name: fullName, is_active: true })
-      .eq("id", created.user.id);
+      .eq("id", created.user.id)
+      .select("id")
+      .maybeSingle();
     if (profileError) throw profileError;
+    if (!updatedProfile) throw new Error("ملف المستخدم لم يُنشأ بصورة صحيحة.");
 
     const { error: mappingError } = await admin
       .from("account_usernames")
