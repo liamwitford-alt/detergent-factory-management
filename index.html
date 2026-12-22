@@ -357,6 +357,7 @@ body.authenticated #loginScreen{display:none}
     <div class="field"><label>التصنيف</label><select id="eCategory"><option value="">بدون تصنيف</option></select></div>
     <div class="field"><label>المبلغ بالجنيه *</label><input id="eAmount" type="number" min="0.01" step="0.01" required placeholder="0.00"></div>
     <div class="field"><label>تاريخ المصروف *</label><input id="eDate" type="date" required></div>
+    <div class="field"><label>مركز النشاط</label><select id="eBranch"><option value="">غير موزع على فرع</option></select></div>
     <div class="field"><label>حالة السداد *</label><select id="ePaymentStatus" onchange="toggleExpensePaymentFields()"><option value="unpaid">غير مدفوع</option><option value="paid">مدفوع</option></select></div>
     <div class="field" id="ePaymentMethodWrap"><label>طريقة الدفع *</label><select id="ePayment"><option value="cash">نقدي</option><option value="bank_transfer">تحويل بنكي</option><option value="wallet">محفظة إلكترونية</option><option value="cheque">شيك</option><option value="other">أخرى</option></select></div>
     <div class="field" id="eCashAccountWrap"><label>الخزنة / الحساب المالي *</label><select id="eCashAccount"><option value="">اختر الحساب المالي</option></select></div>
@@ -723,23 +724,24 @@ function closePurchasePaymentModal(){document.getElementById('purchasePaymentMod
 document.getElementById('purchasePaymentForm').addEventListener('submit',async e=>{e.preventDefault();const btn=document.getElementById('ppSaveBtn');btn.disabled=true;try{const id=document.getElementById('ppInvoiceId').value,amount=Number(document.getElementById('ppAmount').value),remaining=purchaseTotals(id).remaining;if(!Number.isFinite(amount)||amount<=0||amount>remaining+0.0001)throw new Error('مبلغ الدفعة يجب أن يكون أكبر من صفر ولا يتجاوز المتبقي.');const {error}=await supabaseClient.rpc('record_purchase_payment',{p_purchase_invoice_id:id,p_amount:amount,p_payment_method:document.getElementById('ppMethod').value,p_cash_bank_account_id:document.getElementById('ppAccount').value,p_payment_date:document.getElementById('ppDate').value,p_notes:document.getElementById('ppNotes').value.trim()||null,p_reference_number:document.getElementById('ppReference').value.trim()||null});if(error)throw error;closePurchasePaymentModal();await renderPurchases();toast('تم تسجيل الدفعة وتحديث حساب المورد والخزنة.')}catch(err){toast('تعذر تسجيل الدفعة: '+err.message)}finally{btn.disabled=false}});
 
 // Expenses module: live records and categories from Supabase.
-let expenses=[], expenseCategories=[], cashBankAccounts=[];
+let expenses=[], expenseCategories=[], cashBankAccounts=[], expenseBranches=[];
 let expensePayments=[];
 const paymentLabels={cash:'نقدي',bank_transfer:'تحويل بنكي',wallet:'محفظة إلكترونية',cheque:'شيك',other:'أخرى'};
 const money=n=>Number(n||0).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2})+' ج.م';
 async function loadExpensesData(){
- const [er,cr,br,pr]=await Promise.all([
+ const [er,cr,br,pr,branches]=await Promise.all([
   supabaseClient.from('expenses').select('id,expense_number,category_id,description,expense_date,amount,payment_method,payment_status,cash_bank_account_id,journal_entry_id,reference_number,is_direct_labor,notes,created_at').order('expense_date',{ascending:false}).order('created_at',{ascending:false}),
   supabaseClient.from('expense_categories').select('id,name_ar,is_active,is_direct_labor,description').eq('is_active',true).order('name_ar'),
   supabaseClient.from('cash_bank_accounts').select('id,account_name_ar,account_type,is_active').eq('is_active',true).order('account_name_ar'),
-  supabaseClient.from('expense_payments').select('expense_id,amount,payment_date')
+  supabaseClient.from('expense_payments').select('expense_id,amount,payment_date'),
+  supabaseClient.from('company_branches').select('id,branch_name_ar,branch_type,is_active').eq('is_active',true).order('branch_name_ar')
  ]);
  if(er.error)throw new Error('تعذر تحميل المصروفات: '+er.error.message);
  if(cr.error)throw new Error('تعذر تحميل تصنيفات المصروفات: '+cr.error.message);
  if(br.error)throw new Error('تعذر تحميل حسابات الخزنة والبنوك: '+br.error.message);
- if(pr.error)throw new Error('تعذر تحميل دفعات المصروفات: '+pr.error.message);
+ if(pr.error)throw new Error('تعذر تحميل دفعات المصروفات: '+pr.error.message);if(branches.error)throw new Error('تعذر تحميل الفروع: '+branches.error.message);
  expenses=er.data||[];expenseCategories=cr.data||[];cashBankAccounts=br.data||[];
- expensePayments=pr.data||[];
+ expensePayments=pr.data||[];expenseBranches=branches.data||[];
 }
 async function renderExpenses(){
  const root=document.getElementById('content');
@@ -799,7 +801,8 @@ function filterExpenses(){
 function fillExpenseCategorySelect(selected=''){const el=document.getElementById('eCategory');el.innerHTML='<option value="">بدون تصنيف</option>'+expenseCategories.map(c=>`<option value="${c.id}">${esc(c.name_ar)}</option>`).join('');el.value=selected||''}
 function fillExpenseCashAccountSelect(selected=''){const el=document.getElementById('eCashAccount');el.innerHTML='<option value="">اختر الحساب المالي</option>'+cashBankAccounts.map(c=>`<option value="${c.id}">${esc(c.account_name_ar)} (${c.account_type==='cash'?'خزنة':c.account_type==='bank'?'بنك':'محفظة'})</option>`).join('');el.value=selected||''}
 function toggleExpensePaymentFields(){const paid=document.getElementById('ePaymentStatus').value==='paid';document.getElementById('ePaymentMethodWrap').style.display=paid?'':'none';document.getElementById('eCashAccountWrap').style.display=paid?'':'none';document.getElementById('ePayment').required=paid;document.getElementById('eCashAccount').required=paid}
-function openExpenseModal(x=null){document.getElementById('expenseForm').reset();document.getElementById('expenseId').value=x?.id||'';document.getElementById('expenseModalTitle').textContent=x?'تعديل المصروف':'تسجيل مصروف جديد';document.getElementById('eDescription').value=x?.description||'';document.getElementById('eAmount').value=x?.amount??'';document.getElementById('eDate').value=x?.expense_date||new Date().toISOString().slice(0,10);document.getElementById('ePaymentStatus').value=x?.payment_status||'unpaid';document.getElementById('ePayment').value=x?.payment_method||'cash';document.getElementById('eReference').value=x?.reference_number||'';document.getElementById('eNotes').value=x?.notes||'';fillExpenseCategorySelect(x?.category_id||'');fillExpenseCashAccountSelect(x?.cash_bank_account_id||'');toggleExpensePaymentFields();document.getElementById('expenseModal').classList.add('show')}
+function fillExpenseBranchSelect(selected=''){const el=document.getElementById('eBranch');if(!el)return;el.innerHTML='<option value="">غير موزع على فرع</option>'+expenseBranches.map(b=>'<option value="'+b.id+'">'+esc(b.branch_name_ar)+'</option>').join('');el.value=selected||''}
+function openExpenseModal(x=null){document.getElementById('expenseForm').reset();document.getElementById('expenseId').value=x?.id||'';document.getElementById('expenseModalTitle').textContent=x?'تعديل المصروف':'تسجيل مصروف جديد';document.getElementById('eDescription').value=x?.description||'';document.getElementById('eAmount').value=x?.amount??'';document.getElementById('eDate').value=x?.expense_date||new Date().toISOString().slice(0,10);document.getElementById('ePaymentStatus').value=x?.payment_status||'unpaid';document.getElementById('ePayment').value=x?.payment_method||'cash';document.getElementById('eReference').value=x?.reference_number||'';document.getElementById('eNotes').value=x?.notes||'';fillExpenseCategorySelect(x?.category_id||'');fillExpenseBranchSelect(x?.branch_id||'');fillExpenseCashAccountSelect(x?.cash_bank_account_id||'');toggleExpensePaymentFields();document.getElementById('expenseModal').classList.add('show')}
 function closeExpenseModal(){document.getElementById('expenseModal').classList.remove('show')}
 function editExpense(id){const x=expenses.find(e=>e.id===id);if(!x)return;if(x.journal_entry_id){toast('لا يمكن تعديل مصروف تم ترحيله محاسبياً.');return}openExpenseModal(x)}
 async function postExpense(id){if(!confirm('سيتم إنشاء القيد المحاسبي وحركة الخزنة/البنك حسب حالة السداد. هل تريد المتابعة؟'))return;try{const {data,error}=await supabaseClient.rpc('post_expense',{p_expense_id:id});if(error)throw error;await renderExpenses();toast('تم ترحيل المصروف محاسبياً بنجاح')}catch(err){console.error('Expense posting failed:',err);toast('تعذر ترحيل المصروف: '+err.message)}}
@@ -810,7 +813,7 @@ document.getElementById('expenseForm').addEventListener('submit',async e=>{
   const id=document.getElementById('expenseId').value||null,amount=Number(document.getElementById('eAmount').value);
   if(!Number.isFinite(amount)||amount<=0)throw new Error('يجب أن يكون المبلغ أكبر من صفر.');
   const paid=document.getElementById('ePaymentStatus').value==='paid';
-  const payload={description:document.getElementById('eDescription').value.trim(),category_id:document.getElementById('eCategory').value||null,amount,expense_date:document.getElementById('eDate').value,payment_status:paid?'paid':'unpaid',payment_method:paid?document.getElementById('ePayment').value:null,cash_bank_account_id:paid?(document.getElementById('eCashAccount').value||null):null,reference_number:document.getElementById('eReference').value.trim()||null,notes:document.getElementById('eNotes').value.trim()||null,is_direct_labor:expenseCategories.find(c=>c.id===(document.getElementById('eCategory').value||null))?.is_direct_labor||false,updated_at:new Date().toISOString()};
+  const payload={description:document.getElementById('eDescription').value.trim(),category_id:document.getElementById('eCategory').value||null,branch_id:document.getElementById('eBranch').value||null,amount,expense_date:document.getElementById('eDate').value,payment_status:paid?'paid':'unpaid',payment_method:paid?document.getElementById('ePayment').value:null,cash_bank_account_id:paid?(document.getElementById('eCashAccount').value||null):null,reference_number:document.getElementById('eReference').value.trim()||null,notes:document.getElementById('eNotes').value.trim()||null,is_direct_labor:expenseCategories.find(c=>c.id===(document.getElementById('eCategory').value||null))?.is_direct_labor||false,updated_at:new Date().toISOString()};
   if(!payload.description)throw new Error('اكتب بيان المصروف.');
   if(!payload.expense_date)throw new Error('حدد تاريخ المصروف.');
   if(paid&&!payload.cash_bank_account_id)throw new Error('اختر الخزنة أو الحساب المالي الذي تم الدفع منه.');
