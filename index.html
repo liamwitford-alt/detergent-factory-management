@@ -295,6 +295,18 @@ body.authenticated #loginScreen{display:none}
 .panel[id]{scroll-margin-top:92px}
 @media(max-width:720px){.page-shortcuts{flex-wrap:nowrap;overflow-x:auto;white-space:nowrap;margin:-5px 0 13px;padding:9px}.page-shortcuts-label{position:sticky;right:0;background:#fff;padding-left:3px}.page-shortcut{flex:0 0 auto}}
 
+
+/* Viewer accounts are strictly read-only in the interface; database RLS remains the enforcement layer. */
+body.viewer-mode .admin-only,
+body.viewer-mode #content form,
+body.viewer-mode #content .btn-primary,
+body.viewer-mode #content .tiny-btn,
+body.viewer-mode #content .row-actions,
+body.viewer-mode #content .quick,
+body.viewer-mode #content [onclick*="open"],
+body.viewer-mode #content .modal-backdrop{display:none!important}
+body.viewer-mode #content button:not(.btn-light){display:none!important}
+
 </style>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 </head>
@@ -306,10 +318,10 @@ body.authenticated #loginScreen{display:none}
   <h1>تسجيل الدخول</h1>
   <p>سجّل الدخول باستخدام حسابك للوصول إلى نظام إدارة المصنع.</p>
   <div class="auth-error" id="loginError" role="alert"></div>
-  <div class="field"><label for="loginEmail">البريد الإلكتروني</label><input id="loginEmail" type="email" autocomplete="username" required placeholder="name@example.com" dir="ltr"></div>
+  <div class="field"><label for="loginUsername">البريد الإلكتروني</label><input id="loginUsername" type="email" autocomplete="username" required placeholder="اكتب البريد الإلكتروني" dir="ltr"></div>
   <div class="field"><label for="loginPassword">كلمة المرور</label><input id="loginPassword" type="password" autocomplete="current-password" required placeholder="أدخل كلمة المرور" dir="ltr"></div>
   <button class="btn btn-primary auth-submit" id="loginSubmit" type="submit">دخول</button>
-  <div class="auth-hint">الدخول متاح للحسابات المسجلة والمصرّح لها في النظام.</div>
+  <div class="auth-hint">سجّل الدخول باستخدام البريد الإلكتروني وكلمة المرور المسجلين في Supabase.</div>
  </form>
 </div>
 
@@ -515,6 +527,7 @@ body.authenticated #loginScreen{display:none}
 // Public browser configuration. Publishable keys are intended to be exposed in client-side apps.
 const SUPABASE_URL = 'https://zbxwfgkdkcuvslownrmc.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_6-9EyFrCpg1A2IQ4mLhvLw_1asHKXuR';
+// Viewer accounts can read all factory data; database RLS keeps them read-only.
 let supabaseClient = null;
 let currentProfile = null;
 let authEventVersion = 0;
@@ -536,32 +549,34 @@ function setLoginBusy(busy){
  btn.style.opacity=busy?'.7':'1';
 }
 function showLogin(message=''){
- document.body.classList.remove('authenticated');
+ document.body.classList.remove('authenticated','viewer-mode');
  currentProfile=null;
  if(message)setAuthError(message);
 }
 function applyProfile(profile){
  const name=(profile.full_name||'مستخدم النظام').trim();
- const role=profile.role==='admin'?'مسؤول النظام':'صاحب المصنع';
+ const role=profile.role==='admin'?'مسؤول النظام':profile.role==='owner'?'صاحب المصنع':'مراجع · عرض فقط';
  document.body.classList.toggle('owner-mode',profile.role==='owner');
+ document.body.classList.toggle('viewer-mode',profile.role==='viewer');
  const initial=name.charAt(0)||'م';
  document.getElementById('topUserName').textContent=name;
  document.getElementById('sideUserName').textContent=name;
  document.getElementById('topUserRole').textContent=role;
  document.getElementById('sideUserRole').textContent=role;
- document.getElementById('topUserRole').title=profile.role==='owner'?'إدخال بيانات التشغيل والوصفات والإنتاج وتجهيز مسودات الفواتير؛ الترحيل المحاسبي لمسؤول النظام.':'صلاحيات مسؤول النظام';
+ document.getElementById('topUserRole').title=profile.role==='viewer'?'مشاهدة فقط؛ لا يمكن إضافة أو تعديل أو حذف أي بيانات.':profile.role==='owner'?'صلاحيات صاحب المصنع':'صلاحيات مسؤول النظام';
  document.getElementById('topAvatar').textContent=initial;
  document.getElementById('sideAvatar').textContent=initial;
 }
 async function loadAndValidateProfile(user){
  const {data:profile,error}=await supabaseClient
   .from('profiles')
-  .select('id, role, full_name')
+  .select('id, role, full_name, is_active')
   .eq('id',user.id)
   .maybeSingle();
  if(error) throw new Error('تعذرت قراءة صلاحيات الحساب من جدول profiles: '+error.message);
  if(!profile) throw new Error('هذا الحساب ليس له ملف مستخدم في profiles. اطلب من مسؤول النظام مراجعة تسجيل الحساب.');
- if(!['admin','owner'].includes(profile.role)) throw new Error('هذا الحساب لا يمتلك دوراً مسموحاً للدخول إلى النظام.');
+ if(profile.is_active!==true) throw new Error('هذا الحساب موقوف حالياً. تواصل مع مسؤول النظام.');
+ if(!['admin','owner','viewer'].includes(profile.role)) throw new Error('هذا الحساب لا يمتلك دوراً مسموحاً للدخول إلى النظام.');
  currentProfile=profile;
  applyProfile(profile);
  document.body.classList.add('authenticated');
@@ -578,6 +593,9 @@ async function rejectCurrentSession(message){
  try{await supabaseClient.auth.signOut()}catch(e){console.error('Sign out after profile rejection failed:',e)}
  showLogin(message);
 }
+
+document.getElementById('content').addEventListener('submit',e=>{if(currentProfile?.role==='viewer'){e.preventDefault();e.stopImmediatePropagation();toast('حساب المراجع للعرض فقط.')}},true);
+
 async function initializeSupabase(){
  const status=document.getElementById('supabaseStatus');
  try{
@@ -625,21 +643,19 @@ document.getElementById('loginForm').addEventListener('submit',async e=>{
  e.preventDefault();
  clearAuthError();
  if(!supabaseClient){setAuthError('خدمة تسجيل الدخول غير جاهزة. حدّث الصفحة وحاول مرة أخرى.');return}
- const email=document.getElementById('loginEmail').value.trim();
+ const email=document.getElementById('loginUsername').value.trim();
  const password=document.getElementById('loginPassword').value;
  setLoginBusy(true);
  try{
   const {data,error}=await supabaseClient.auth.signInWithPassword({email,password});
-  if(error) throw error;
-  if(!data.user) throw new Error('لم يتم إرجاع بيانات المستخدم من Supabase.');
+  if(error)throw error;
+  if(!data.user)throw new Error('لم يتم إرجاع بيانات المستخدم من Supabase.');
   await loadAndValidateProfile(data.user);
  }catch(error){
   console.error('Login failed:',error);
-  setAuthError(error.message==='Invalid login credentials'?'البريد الإلكتروني أو كلمة المرور غير صحيحة.':(error.message||'فشل تسجيل الدخول.'));
-  if(supabaseClient){
-   const {data:{session}}=await supabaseClient.auth.getSession();
-   if(session?.user) await rejectCurrentSession(error.message||'تعذر التحقق من صلاحيات الحساب. راجع ملف المستخدم في profiles.');
-  }
+  setAuthError(error.message||'اسم المستخدم أو كلمة المرور غير صحيحة.');
+  const {data:{session}}=await supabaseClient.auth.getSession();
+  if(session?.user)await rejectCurrentSession(error.message||'تعذر التحقق من صلاحيات الحساب.');
  }finally{setLoginBusy(false)}
 });
 document.getElementById('logoutBtn').addEventListener('click',async()=>{
@@ -651,6 +667,7 @@ document.getElementById('logoutBtn').addEventListener('click',async()=>{
   if(error)throw error;
   showLogin();
   document.getElementById('loginPassword').value='';
+  document.getElementById('loginUsername').value='';
   toast('تم تسجيل الخروج');
  }catch(error){toast('تعذر تسجيل الخروج: '+error.message)}
  finally{btn.disabled=false}
@@ -666,7 +683,7 @@ let productUnits=[];
 let productCategories=[];
 const dbTypeToUi={finished_product:'finished',raw_material:'raw',packaging_material:'pack',semi_finished:'semi'};
 const uiTypeToDb={finished:'finished_product',raw:'raw_material',pack:'packaging_material',semi:'semi_finished'};
-function go(page){if(!document.body.classList.contains('authenticated'))return;document.querySelectorAll('[data-page]').forEach(b=>b.classList.toggle('active',b.dataset.page===page));document.getElementById('crumb').textContent=labels[page]||'لوحة التحكم';closeSidebarMenu();const root=document.getElementById('content');if(page==='dashboard'){location.hash='';renderDashboard();return}location.hash=page;if(page==='products'){renderProducts();return}if(page==='inventory'){renderInventory();return}if(page==='expenses'){renderExpenses();return}if(page==='purchases'){renderPurchases();return}if(page==='production'){renderProduction();return}if(page==='sales'){renderSales();return}if(page==='accounts'){renderAccounts();return}if(page==='reports'){renderReports();return}if(page==='employees'){renderEmployees();return}if(page==='settings'){renderSettings();return}if(page==='manual'){renderManual();return}root.innerHTML=`<div class="page-head"><div><h1>${labels[page]}</h1><p>إدارة ${labels[page]} ومتابعة العمليات الخاصة بالمصنع.</p></div><button class="btn btn-primary" onclick="toast('سيتم تجهيز شاشة هذا القسم في الخطوة التالية')">＋ إضافة جديد</button></div><div class="page-placeholder"><div class="placeholder-icon">${icons[page]||'▦'}</div><h2>قسم ${labels[page]}</h2><p>تم تجهيز مكان هذا القسم ضمن تصميم النظام. سنبني شاشة العمل الخاصة به ونربطها بالبيانات الفعلية تدريجياً.</p><button class="btn btn-light" onclick="go('dashboard')">العودة إلى لوحة التحكم</button><div class="mini-cards"><div class="mini-card"><b>واجهة القسم</b><span>التصميم الأساسي جاهز للتطوير</span></div><div class="mini-card"><b>العمليات</b><span>إضافة وتعديل وعرض السجلات</span></div><div class="mini-card"><b>البيانات</b><span>سيتم الربط مع قاعدة البيانات الحالية</span></div></div></div>`}
+async function go(page){if(!document.body.classList.contains('authenticated'))return;const root=document.getElementById('content');document.querySelectorAll('[data-page]').forEach(b=>b.classList.toggle('active',b.dataset.page===page));document.getElementById('crumb').textContent=labels[page]||'لوحة التحكم';closeSidebarMenu();if(page==='dashboard'){location.hash='';renderDashboard();return}location.hash=page;if(page==='products'){renderProducts();return}if(page==='inventory'){renderInventory();return}if(page==='expenses'){renderExpenses();return}if(page==='purchases'){renderPurchases();return}if(page==='production'){renderProduction();return}if(page==='sales'){renderSales();return}if(page==='accounts'){renderAccounts();return}if(page==='reports'){renderReports();return}if(page==='employees'){renderEmployees();return}if(page==='settings'){renderSettings();return}if(page==='manual'){renderManual();return}root.innerHTML=`<div class="page-head"><div><h1>${labels[page]}</h1><p>إدارة ${labels[page]} ومتابعة العمليات الخاصة بالمصنع.</p></div><button class="btn btn-primary" onclick="toast('سيتم تجهيز شاشة هذا القسم في الخطوة التالية')">＋ إضافة جديد</button></div><div class="page-placeholder"><div class="placeholder-icon">${icons[page]||'▦'}</div><h2>قسم ${labels[page]}</h2><p>تم تجهيز مكان هذا القسم ضمن تصميم النظام. سنبني شاشة العمل الخاصة به ونربطها بالبيانات الفعلية تدريجياً.</p><button class="btn btn-light" onclick="go('dashboard')">العودة إلى لوحة التحكم</button><div class="mini-cards"><div class="mini-card"><b>واجهة القسم</b><span>التصميم الأساسي جاهز للتطوير</span></div><div class="mini-card"><b>العمليات</b><span>إضافة وتعديل وعرض السجلات</span></div><div class="mini-card"><b>البيانات</b><span>سيتم الربط مع قاعدة البيانات الحالية</span></div></div></div>`}
 // Suppliers module: supplier master data stored directly in Supabase.
 let suppliers=[];
 async function loadSuppliers(){
@@ -1346,6 +1363,7 @@ async function renderReports(){const root=document.getElementById('content');roo
  root.innerHTML=`<div class="page-head"><div><h1>التقارير المالية</h1><p>الأرقام مستخرجة من القيود المرحلة وحركات المخزون المسجلة.</p></div><button class="btn btn-light" onclick="renderReports()">↻ تحديث</button></div><div class="stats"><div class="stat"><div class="stat-top"><span>إجمالي الإيرادات</span><span class="stat-icon" style="background:var(--teal-soft);color:#159989">↗</span></div><strong>${revenues.toLocaleString('en-US',{maximumFractionDigits:2})}</strong><small>جنيه</small></div><div class="stat"><div class="stat-top"><span>إجمالي المصروفات</span><span class="stat-icon" style="background:var(--amber-soft);color:#c58a2c">↘</span></div><strong>${expenses.toLocaleString('en-US',{maximumFractionDigits:2})}</strong><small>جنيه</small></div><div class="stat"><div class="stat-top"><span>صافي الربح / الخسارة</span><span class="stat-icon" style="background:var(--blue-soft);color:#4779df">ج</span></div><strong>${(revenues-expenses).toLocaleString('en-US',{maximumFractionDigits:2})}</strong><small>جنيه · قبل استكمال تكاليف الإنتاج</small></div><div class="stat"><div class="stat-top"><span>النقدية والبنوك</span><span class="stat-icon" style="background:#f1edff;color:#8062c9">▣</span></div><strong>${cash.toLocaleString('en-US',{maximumFractionDigits:2})}</strong><small>جنيه</small></div></div>
  <div class="panel" style="margin-bottom:16px"><div class="panel-head"><h3>ملخص المركز المالي</h3><span>الأرصدة حسب طبيعة الحساب</span></div><div class="table-wrap"><table><thead><tr><th>البند</th><th>الرصيد (جنيه)</th></tr></thead><tbody><tr><td>الأصول</td><td>${assets.toLocaleString('en-US',{maximumFractionDigits:2})}</td></tr><tr><td>الالتزامات</td><td>${liabilities.toLocaleString('en-US',{maximumFractionDigits:2})}</td></tr><tr><td>حقوق الملكية</td><td>${equity.toLocaleString('en-US',{maximumFractionDigits:2})}</td></tr><tr><td><b>الإيرادات</b></td><td>${revenues.toLocaleString('en-US',{maximumFractionDigits:2})}</td></tr><tr><td><b>المصروفات</b></td><td>${expenses.toLocaleString('en-US',{maximumFractionDigits:2})}</td></tr></tbody></table></div></div>
  <div class="panel"><div class="panel-head"><h3>ميزان مراجعة مبسط</h3><span>الحسابات التي لها حركة أو رصيد</span></div><div class="table-wrap"><table><thead><tr><th>الكود</th><th>الحساب</th><th>مدين / دائن حسب طبيعة الحساب</th></tr></thead><tbody>${active.filter(a=>Math.abs(balance(a))>0.0001).map(a=>`<tr><td>${esc(a.account_code)}</td><td>${esc(a.account_name_ar)}</td><td>${balance(a).toLocaleString('en-US',{maximumFractionDigits:2})}</td></tr>`).join('')||'<tr><td colspan="3"><div class="empty-state">لا توجد أرصدة محاسبية مرحلة بعد.</div></td></tr>'}</tbody></table></div></div><p style="font-size:10px;color:var(--muted);margin:10px 4px">تنبيه: هذه نسخة أولية من التقارير؛ لا تعتبر القوائم المالية النهائية معتمدة قبل استكمال الرواتب، وتكلفة الإنتاج، وأرصدة الافتتاح والمراجعة المحاسبية.</p>`;
+ 
  root.insertAdjacentHTML('beforeend','<div class="panel" style="margin-top:16px"><div class="panel-head"><h3>فترة تقرير مراكز النشاط</h3><span>اترك التاريخين فارغين لعرض كل المدة</span></div><div class="form-grid"><div class="form-group"><label>من تاريخ</label><input id="branchReportStart" type="date" value="'+esc(branchReportStartDate)+'"></div><div class="form-group"><label>إلى تاريخ</label><input id="branchReportEnd" type="date" value="'+esc(branchReportEndDate)+'"></div><div class="form-group" style="align-self:end"><button class="btn btn-primary" onclick="applyBranchReportRange()">تطبيق الفترة</button></div></div></div>');
  try{
   const [br,co]=await Promise.all([
