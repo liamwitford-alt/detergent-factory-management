@@ -616,7 +616,7 @@ async function callAccountGateway(payload){
  if(data?.error)throw new Error(data.error);
  return data;
 }
-const viewerPermissionLabels={employee_payroll:'الرواتب والخصومات',employee_advances:'السلف والقروض',financial_reports:'التقارير المالية'};
+const viewerPermissionLabels={employee_payroll:'الرواتب والخصومات',employee_advances:'السلف والقروض',employee_private_records:'ملفات الموظفين والجزاءات والإجازات',financial_reports:'التقارير المالية'};
 async function renderUserManagement(){
  const root=document.getElementById('content');
  if(currentProfile?.role!=='admin'){root.innerHTML='<div class="page-placeholder">هذه الشاشة متاحة لمسؤول النظام فقط.</div>';return}
