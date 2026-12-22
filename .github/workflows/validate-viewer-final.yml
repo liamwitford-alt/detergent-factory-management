@@ -1,0 +1,234 @@
+name: Temporary viewer PR validation
+
+on:
+  push:
+    branches:
+      - feat/viewer-audit-accounts
+    paths:
+      - .github/workflows/validate-viewer-final.yml
+      - index.html
+      - supabase/functions/account-gateway/index.ts
+      - supabase/migrations/20261222083624_viewer_accounts_permissions.sql
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check browser JavaScript syntax
+        run: |
+          node <<'NODE'
+          const fs = require('fs');
+          const html = fs.readFileSync('index.html', 'utf8');
+          const start = html.lastIndexOf('<script>');
+          const end = html.indexOf('</script>', start);
+          if (start < 0 || end < 0) throw new Error('Inline script not found');
+          fs.writeFileSync('/tmp/factory-inline.js', html.slice(start + 8, end));
+          NODE
+          node --check /tmp/factory-inline.js
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Type-check account gateway
+        run: deno check supabase/functions/account-gateway/index.ts
+      - name: Prepare isolated PostgreSQL test schema
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 <<'SQL'
+          CREATE ROLE anon NOLOGIN;
+          CREATE ROLE authenticated NOLOGIN;
+          CREATE ROLE service_role NOLOGIN BYPASSRLS;
+          CREATE SCHEMA auth;
+          CREATE TABLE auth.users (id uuid primary key, email text not null);
+          CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$
+            SELECT nullif(current_setting('request.jwt.claim.sub', true), '')::uuid
+          $$;
+          CREATE TABLE public.profiles (
+            id uuid primary key references auth.users(id),
+            full_name text,
+            role text not null default 'pending',
+            created_at timestamptz default now(),
+            updated_at timestamptz default now(),
+            constraint profiles_role_check check (role = any (array['pending'::text,'admin'::text,'owner'::text]))
+          );
+          ALTER TABLE public.profiles ENABLE ROW LEVEL SECURITY;
+          CREATE POLICY "Users can read own profile" ON public.profiles
+            FOR SELECT TO authenticated USING (id = auth.uid());
+          GRANT SELECT ON public.profiles TO authenticated;
+          CREATE FUNCTION public.has_factory_access() RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT false $$;
+          CREATE FUNCTION public.has_factory_admin_access() RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT false $$;
+          CREATE TABLE public.products (id integer primary key, name text);
+          CREATE TABLE public.employees (id integer primary key, name text);
+          CREATE TABLE public.employee_attendance (id integer primary key, status text);
+          CREATE TABLE public.employee_production (id integer primary key, total_amount numeric);
+          CREATE TABLE public.employee_advances (id integer primary key, amount numeric);
+          CREATE TABLE public.payroll_details (id integer primary key, net_amount numeric);
+          CREATE TABLE public.accounts (id integer primary key, account_name text);
+          CREATE TABLE public.sales_invoices (id integer primary key, amount numeric);
+          CREATE TABLE public.purchase_invoices (id integer primary key, amount numeric);
+          CREATE TABLE public.audit_logs (id integer primary key, old_values jsonb);
+          DO $$
+          DECLARE t text;
+          BEGIN
+            FOREACH t IN ARRAY ARRAY['products','employees','employee_attendance','employee_production','employee_advances','payroll_details','accounts','sales_invoices','purchase_invoices','audit_logs'] LOOP
+              EXECUTE format('ALTER TABLE public.%I ENABLE ROW LEVEL SECURITY',t);
+              EXECUTE format('CREATE POLICY factory_select_access ON public.%I FOR SELECT TO authenticated USING (has_factory_access())',t);
+              EXECUTE format('CREATE POLICY factory_write_access ON public.%I FOR ALL TO authenticated USING (has_factory_access()) WITH CHECK (has_factory_access())',t);
+              EXECUTE format('GRANT SELECT, INSERT, UPDATE, DELETE ON public.%I TO authenticated',t);
+            END LOOP;
+          END $$;
+          INSERT INTO auth.users(id,email) VALUES
+            ('00000000-0000-0000-0000-000000000001','admin@example.test'),
+            ('00000000-0000-0000-0000-000000000002','owner@example.test'),
+            ('00000000-0000-0000-0000-000000000003','viewer@example.test');
+          INSERT INTO public.profiles(id,full_name,role) VALUES
+            ('00000000-0000-0000-0000-000000000001','Admin','admin'),
+            ('00000000-0000-0000-0000-000000000002','Owner','owner'),
+            ('00000000-0000-0000-0000-000000000003','Viewer','pending');
+          INSERT INTO public.products VALUES (1,'Product');
+          INSERT INTO public.employees VALUES (1,'Employee');
+          INSERT INTO public.employee_attendance VALUES (1,'present');
+          INSERT INTO public.employee_production VALUES (1,100);
+          INSERT INTO public.employee_advances VALUES (1,50);
+          INSERT INTO public.payroll_details VALUES (1,1000);
+          INSERT INTO public.accounts VALUES (1,'Cash');
+          INSERT INTO public.sales_invoices VALUES (1,500);
+          INSERT INTO public.purchase_invoices VALUES (1,250);
+          INSERT INTO public.audit_logs VALUES (1,'{"salary":1000}');
+          SQL
+      - name: Apply migration to isolated PostgreSQL
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -f supabase/migrations/20261222083624_viewer_accounts_permissions.sql
+      - name: Verify viewer permissions and write denial
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 <<'SQL'
+          UPDATE public.profiles SET role='viewer' WHERE id='00000000-0000-0000-0000-000000000003';
+          INSERT INTO public.viewer_permissions(user_id,category,enabled) VALUES
+            ('00000000-0000-0000-0000-000000000003','employee_payroll',false),
+            ('00000000-0000-0000-0000-000000000003','employee_advances',false),
+            ('00000000-0000-0000-0000-000000000003','employee_private_records',false),
+            ('00000000-0000-0000-0000-000000000003','financial_reports',false);
+          SET ROLE authenticated;
+          SELECT set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000003',false);
+          DO $$
+          DECLARE n integer;
+          BEGIN
+            SELECT count(*) INTO n FROM public.products;
+            IF n<>1 THEN RAISE EXCEPTION 'Viewer should read operational products'; END IF;
+            SELECT count(*) INTO n FROM public.employees;
+            IF n<>0 THEN RAISE EXCEPTION 'Private employee data should be hidden by default'; END IF;
+            SELECT count(*) INTO n FROM public.employee_attendance;
+            IF n<>0 THEN RAISE EXCEPTION 'Attendance should be hidden by default'; END IF;
+            SELECT count(*) INTO n FROM public.payroll_details;
+            IF n<>0 THEN RAISE EXCEPTION 'Payroll should be hidden by default'; END IF;
+            SELECT count(*) INTO n FROM public.employee_production;
+            IF n<>0 THEN RAISE EXCEPTION 'Piece-rate payroll should be hidden by default'; END IF;
+            SELECT count(*) INTO n FROM public.employee_advances;
+            IF n<>0 THEN RAISE EXCEPTION 'Advances should be hidden by default'; END IF;
+            SELECT count(*) INTO n FROM public.accounts;
+            IF n<>0 THEN RAISE EXCEPTION 'Accounts should be hidden by default'; END IF;
+            SELECT count(*) INTO n FROM public.sales_invoices;
+            IF n<>0 THEN RAISE EXCEPTION 'Sales invoices should be hidden by default'; END IF;
+            SELECT count(*) INTO n FROM public.purchase_invoices;
+            IF n<>0 THEN RAISE EXCEPTION 'Purchase invoices should be hidden by default'; END IF;
+            SELECT count(*) INTO n FROM public.audit_logs;
+            IF n<>0 THEN RAISE EXCEPTION 'Audit logs should be hidden by default'; END IF;
+          END $$;
+          RESET ROLE;
+          UPDATE public.viewer_permissions SET enabled=true
+            WHERE user_id='00000000-0000-0000-0000-000000000003' AND category='employee_payroll';
+          UPDATE public.viewer_permissions SET enabled=true
+            WHERE user_id='00000000-0000-0000-0000-000000000003' AND category='employee_advances';
+          UPDATE public.viewer_permissions SET enabled=true
+            WHERE user_id='00000000-0000-0000-0000-000000000003' AND category='employee_private_records';
+          UPDATE public.viewer_permissions SET enabled=true
+            WHERE user_id='00000000-0000-0000-0000-000000000003' AND category='financial_reports';
+          SET ROLE authenticated;
+          SELECT set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000003',false);
+          DO $$
+          DECLARE n integer;
+          BEGIN
+            SELECT count(*) INTO n FROM public.employees;
+            IF n<>1 THEN RAISE EXCEPTION 'Employee records should appear when enabled'; END IF;
+            SELECT count(*) INTO n FROM public.employee_attendance;
+            IF n<>1 THEN RAISE EXCEPTION 'Attendance should appear when enabled'; END IF;
+            SELECT count(*) INTO n FROM public.payroll_details;
+            IF n<>1 THEN RAISE EXCEPTION 'Payroll should appear when enabled'; END IF;
+            SELECT count(*) INTO n FROM public.employee_production;
+            IF n<>1 THEN RAISE EXCEPTION 'Piece-rate payroll should appear when enabled'; END IF;
+            SELECT count(*) INTO n FROM public.employee_advances;
+            IF n<>1 THEN RAISE EXCEPTION 'Advances should appear when enabled'; END IF;
+            SELECT count(*) INTO n FROM public.accounts;
+            IF n<>1 THEN RAISE EXCEPTION 'Accounts should appear when enabled'; END IF;
+            SELECT count(*) INTO n FROM public.sales_invoices;
+            IF n<>1 THEN RAISE EXCEPTION 'Sales invoices should appear when enabled'; END IF;
+            SELECT count(*) INTO n FROM public.purchase_invoices;
+            IF n<>1 THEN RAISE EXCEPTION 'Purchase invoices should appear when enabled'; END IF;
+            SELECT count(*) INTO n FROM public.audit_logs;
+            IF n<>1 THEN RAISE EXCEPTION 'Audit logs should appear when enabled'; END IF;
+          END $$;
+          RESET ROLE;
+          SET ROLE authenticated;
+          SELECT set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000001',false);
+          DO $$
+          DECLARE n integer;
+          BEGIN
+            SELECT count(*) INTO n FROM public.payroll_details;
+            IF n<>1 THEN RAISE EXCEPTION 'Admin must retain payroll access'; END IF;
+            SELECT count(*) INTO n FROM public.employee_advances;
+            IF n<>1 THEN RAISE EXCEPTION 'Admin must retain advances access'; END IF;
+            SELECT count(*) INTO n FROM public.accounts;
+            IF n<>1 THEN RAISE EXCEPTION 'Admin must retain financial access'; END IF;
+          END $$;
+          RESET ROLE;
+          SET ROLE authenticated;
+          SELECT set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000002',false);
+          DO $$
+          DECLARE n integer;
+          BEGIN
+            SELECT count(*) INTO n FROM public.payroll_details;
+            IF n<>1 THEN RAISE EXCEPTION 'Owner must retain payroll access'; END IF;
+            SELECT count(*) INTO n FROM public.employee_advances;
+            IF n<>1 THEN RAISE EXCEPTION 'Owner must retain advances access'; END IF;
+            SELECT count(*) INTO n FROM public.accounts;
+            IF n<>1 THEN RAISE EXCEPTION 'Owner must retain financial access'; END IF;
+          END $$;
+          RESET ROLE;
+          UPDATE public.profiles SET is_active=false WHERE id='00000000-0000-0000-0000-000000000003';
+          SET ROLE authenticated;
+          SELECT set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000003',false);
+          DO $$
+          DECLARE n integer;
+          BEGIN
+            SELECT count(*) INTO n FROM public.products;
+            IF n<>0 THEN RAISE EXCEPTION 'Disabled viewer must lose read access'; END IF;
+          END $$;
+          SQL
+          if psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -c "SET ROLE authenticated; SELECT set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000003',false); INSERT INTO public.products VALUES (2,'Unauthorized');" >/dev/null 2>&1; then
+            echo "Viewer write unexpectedly succeeded"
+            exit 1
+          else
+            echo "Viewer write correctly denied"
+          fi
