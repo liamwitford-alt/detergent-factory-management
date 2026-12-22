@@ -295,7 +295,18 @@ body.authenticated #loginScreen{display:none}
 .panel[id]{scroll-margin-top:92px}
 @media(max-width:720px){.page-shortcuts{flex-wrap:nowrap;overflow-x:auto;white-space:nowrap;margin:-5px 0 13px;padding:9px}.page-shortcuts-label{position:sticky;right:0;background:#fff;padding-left:3px}.page-shortcut{flex:0 0 auto}}
 
-\n/* Viewer accounts are strictly read-only in the interface; database RLS remains the enforcement layer. */\nbody.viewer-mode .admin-only,\nbody.viewer-mode #content form,\nbody.viewer-mode #content .btn-primary,\nbody.viewer-mode #content .tiny-btn,\nbody.viewer-mode #content .row-actions,\nbody.viewer-mode #content .quick,\nbody.viewer-mode #content [onclick*="open"],\nbody.viewer-mode #content .modal-backdrop{display:none!important}\nbody.viewer-mode #content button:not(.btn-light){display:none!important}\nbody.viewer-mode #content .viewer-readonly-note{display:block}\n</style>
+
+/* Viewer accounts are strictly read-only in the interface; database RLS remains the enforcement layer. */
+body.viewer-mode .admin-only,
+body.viewer-mode #content form,
+body.viewer-mode #content .btn-primary,
+body.viewer-mode #content .tiny-btn,
+body.viewer-mode #content .row-actions,
+body.viewer-mode #content .quick,
+body.viewer-mode #content [onclick*="open"],
+body.viewer-mode #content .modal-backdrop{display:none!important}
+body.viewer-mode #content button:not(.btn-light){display:none!important}
+\n</style>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 </head>
 <body>
@@ -578,7 +589,69 @@ async function rejectCurrentSession(message){
  try{await supabaseClient.auth.signOut()}catch(e){console.error('Sign out after profile rejection failed:',e)}
  showLogin(message);
 }
-\nasync function callAccountGateway(payload){\n const {data,error}=await supabaseClient.functions.invoke('account-gateway',{body:payload});\n if(error){let message=error.message||'تعذر تنفيذ طلب إدارة الحسابات.';try{const body=await error.context?.json();if(body?.error)message=body.error}catch{}throw new Error(message)}\n if(data?.error)throw new Error(data.error);\n return data;\n}\nconst viewerPermissionLabels={employee_payroll:'الرواتب والخصومات',employee_advances:'السلف والقروض',financial_reports:'التقارير المالية'};\nasync function renderUserManagement(){\n const root=document.getElementById('content');\n if(currentProfile?.role!=='admin'){root.innerHTML='<div class="page-placeholder">هذه الشاشة متاحة لمسؤول النظام فقط.</div>';return}\n root.innerHTML='<div class="page-head"><div><h1>إدارة المستخدمين</h1><p>إنشاء حسابات المراجعين والتحكم في تفعيلها والبيانات التي يمكنهم مشاهدتها.</p></div><button class="btn btn-light" onclick="renderUserManagement()">↻ تحديث</button></div><div class="panel"><div class="empty-state">جارٍ تحميل الحسابات...</div></div>';\n try{\n  const result=await callAccountGateway({action:'list_viewers'});\n  const users=result.users||[];\n  const rows=users.length?users.map(u=>{\n   const perms=Object.entries(viewerPermissionLabels).map(([key,label])=>'<label style="display:flex;align-items:center;gap:7px;margin:7px 0;font-size:11px"><input type="checkbox" '+(u.permissions?.[key]?'checked':'')+' onchange="setViewerPermission(\\''+u.id+'\\',\\''+key+'\\',this.checked)"> '+label+'</label>').join('');\n   return '<tr><td><b>'+esc(u.full_name||'—')+'</b><small class="product-sub" dir="ltr">'+esc(u.username)+'</small></td><td><span class="status '+(u.is_active?'paid':'pending')+'">'+(u.is_active?'نشط':'موقوف')+'</span></td><td>'+perms+'</td><td><div class="row-actions"><button class="tiny-btn" onclick="setViewerActive(\\''+u.id+'\\','+(!u.is_active)+')">'+(u.is_active?'إيقاف الحساب':'إعادة التفعيل')+'</button><button class="tiny-btn" onclick="resetViewerPassword(\\''+u.id+'\\')">إعادة تعيين كلمة المرور</button></div></td></tr>';\n  }).join(''):'<tr><td colspan="4"><div class="empty-state">لا توجد حسابات مراجع حتى الآن.</div></td></tr>';\n  root.innerHTML='<div class="page-head"><div><h1>إدارة المستخدمين</h1><p>إنشاء حسابات المراجعين والتحكم في تفعيلها والبيانات التي يمكنهم مشاهدتها.</p></div><button class="btn btn-light" onclick="renderUserManagement()">↻ تحديث</button></div>'+\n   '<div class="panel" style="margin-bottom:16px"><div class="panel-head"><h3>إنشاء حساب مراجع جديد</h3><span>دخول باسم مستخدم وكلمة مرور دون بريد إلكتروني</span></div><form class="form-grid" id="viewerCreateForm" onsubmit="createViewerAccount(event)"><div class="field"><label>اسم المستخدم *</label><input id="viewerUsername" required minlength="3" maxlength="32" pattern="[A-Za-z0-9][A-Za-z0-9._-]{2,31}" dir="ltr" placeholder="auditor01"></div><div class="field"><label>اسم المراجع *</label><input id="viewerFullName" required minlength="2" maxlength="100" placeholder="الاسم الظاهر داخل النظام"></div><div class="field"><label>كلمة المرور *</label><input id="viewerPassword" type="password" required minlength="8" maxlength="128" autocomplete="new-password"></div><div class="field"><label>تأكيد كلمة المرور *</label><input id="viewerPasswordConfirm" type="password" required minlength="8" maxlength="128" autocomplete="new-password"></div><div class="field full"><button class="btn btn-primary" type="submit">＋ إنشاء حساب المراجع</button></div></form><p style="font-size:10px;color:var(--muted);line-height:1.8;margin-bottom:0">الحساب الجديد يبدأ بصلاحية مشاهدة فقط، وتكون كل فئات البيانات الحساسة مخفية افتراضياً. لا يستطيع المراجع إضافة أو تعديل أو حذف أو ترحيل أي سجل.</p></div>'+\n   '<div class="panel"><div class="panel-head"><h3>حسابات المراجعين</h3><span>'+users.length+' حساب</span></div><div class="table-wrap"><table><thead><tr><th>الحساب</th><th>الحالة</th><th>البيانات المسموح بمشاهدتها</th><th>إدارة الحساب</th></tr></thead><tbody>'+rows+'</tbody></table></div><p style="font-size:10px;color:var(--muted);line-height:1.8;margin-bottom:0">ملاحظة: الرواتب والخصومات في خيار واحد لأن قيمها محفوظة معاً في سجل كشف الراتب نفسه؛ فصلها يتطلب إعادة تصميم نموذج البيانات حتى لا تظهر بيانات الخصم عند السماح بالراتب فقط.</p></div>';\n }catch(err){root.innerHTML='<div class="page-placeholder"><h2>تعذر تحميل إدارة المستخدمين</h2><p>'+esc(err.message)+'</p><button class="btn btn-light" onclick="renderUserManagement()">إعادة المحاولة</button></div>'}\n}\nasync function createViewerAccount(e){\n e.preventDefault();if(currentProfile?.role!=='admin')return;\n const password=document.getElementById('viewerPassword').value;\n if(password!==document.getElementById('viewerPasswordConfirm').value){toast('كلمتا المرور غير متطابقتين.');return}\n const btn=e.submitter;if(btn){btn.disabled=true;btn.textContent='جارٍ إنشاء الحساب...'}\n try{await callAccountGateway({action:'create_viewer',username:document.getElementById('viewerUsername').value.trim(),full_name:document.getElementById('viewerFullName').value.trim(),password});toast('تم إنشاء حساب المراجع.');await renderUserManagement()}catch(err){toast('تعذر إنشاء الحساب: '+err.message);if(btn){btn.disabled=false;btn.textContent='＋ إنشاء حساب المراجع'}}\n}\nasync function setViewerPermission(userId,category,enabled){\n try{await callAccountGateway({action:'set_permission',user_id:userId,category,enabled});toast('تم تحديث صلاحية المشاهدة.')}catch(err){toast('تعذر تحديث الصلاحية: '+err.message);await renderUserManagement()}\n}\nasync function setViewerActive(userId,active){\n if(!confirm(active?'تأكيد إعادة تفعيل حساب المراجع؟':'تأكيد إيقاف حساب المراجع؟'))return;\n try{await callAccountGateway({action:'set_active',user_id:userId,active});toast(active?'تمت إعادة تفعيل الحساب.':'تم إيقاف الحساب.');await renderUserManagement()}catch(err){toast('تعذر تحديث حالة الحساب: '+err.message)}\n}\nasync function resetViewerPassword(userId){\n const password=prompt('اكتب كلمة المرور الجديدة (8 أحرف على الأقل):');if(password===null)return;\n if(password.length<8||password.length>128){toast('كلمة المرور يجب أن تكون بين 8 و128 حرفاً.');return}\n const confirmPassword=prompt('أعد كتابة كلمة المرور للتأكيد:');if(confirmPassword===null)return;if(password!==confirmPassword){toast('كلمتا المرور غير متطابقتين.');return}\n try{await callAccountGateway({action:'reset_password',user_id:userId,password});toast('تم تغيير كلمة المرور.')}catch(err){toast('تعذر تغيير كلمة المرور: '+err.message)}\n}\ndocument.getElementById('content').addEventListener('submit',e=>{if(currentProfile?.role==='viewer'){e.preventDefault();e.stopImmediatePropagation();toast('حساب المراجع للعرض فقط.')}} ,true);\n\nasync function initializeSupabase(){
+
+async function callAccountGateway(payload){
+ const {data,error}=await supabaseClient.functions.invoke('account-gateway',{body:payload});
+ if(error){
+  let message=error.message||'تعذر تنفيذ طلب إدارة الحسابات.';
+  try{const body=await error.context?.json();if(body?.error)message=body.error}catch{}
+  throw new Error(message);
+ }
+ if(data?.error)throw new Error(data.error);
+ return data;
+}
+const viewerPermissionLabels={employee_payroll:'الرواتب والخصومات',employee_advances:'السلف والقروض',financial_reports:'التقارير المالية'};
+async function renderUserManagement(){
+ const root=document.getElementById('content');
+ if(currentProfile?.role!=='admin'){root.innerHTML='<div class="page-placeholder">هذه الشاشة متاحة لمسؤول النظام فقط.</div>';return}
+ root.innerHTML='<div class="page-head"><div><h1>إدارة المستخدمين</h1><p>إنشاء حسابات المراجعين والتحكم في تفعيلها والبيانات التي يمكنهم مشاهدتها.</p></div><button class="btn btn-light" id="refreshViewerUsers">↻ تحديث</button></div><div class="panel"><div class="empty-state">جارٍ تحميل الحسابات...</div></div>';
+ try{
+  const result=await callAccountGateway({action:'list_viewers'});
+  const users=result.users||[];
+  const rows=users.length?users.map(u=>{
+   const perms=Object.entries(viewerPermissionLabels).map(([key,label])=>'<label style="display:flex;align-items:center;gap:7px;margin:7px 0;font-size:11px"><input type="checkbox" data-viewer-permission data-user-id="'+u.id+'" data-category="'+key+'" '+(u.permissions?.[key]?'checked':'')+'> '+label+'</label>').join('');
+   return '<tr><td><b>'+esc(u.full_name||'—')+'</b><small class="product-sub" dir="ltr">'+esc(u.username)+'</small></td><td><span class="status '+(u.is_active?'paid':'pending')+'">'+(u.is_active?'نشط':'موقوف')+'</span></td><td>'+perms+'</td><td><div class="row-actions"><button class="tiny-btn" data-viewer-toggle data-user-id="'+u.id+'" data-active="'+(!u.is_active)+'">'+(u.is_active?'إيقاف الحساب':'إعادة التفعيل')+'</button><button class="tiny-btn" data-viewer-reset data-user-id="'+u.id+'">إعادة تعيين كلمة المرور</button></div></td></tr>';
+  }).join(''):'<tr><td colspan="4"><div class="empty-state">لا توجد حسابات مراجع حتى الآن.</div></td></tr>';
+  root.innerHTML='<div class="page-head"><div><h1>إدارة المستخدمين</h1><p>إنشاء حسابات المراجعين والتحكم في تفعيلها والبيانات التي يمكنهم مشاهدتها.</p></div><button class="btn btn-light" id="refreshViewerUsers">↻ تحديث</button></div>'+
+   '<div class="panel" style="margin-bottom:16px"><div class="panel-head"><h3>إنشاء حساب مراجع جديد</h3><span>دخول باسم مستخدم وكلمة مرور دون بريد إلكتروني</span></div><form class="form-grid" id="viewerCreateForm"><div class="field"><label>اسم المستخدم *</label><input id="viewerUsername" required minlength="3" maxlength="32" pattern="[A-Za-z0-9][A-Za-z0-9._-]{2,31}" dir="ltr" placeholder="auditor01"></div><div class="field"><label>اسم المراجع *</label><input id="viewerFullName" required minlength="2" maxlength="100" placeholder="الاسم الظاهر داخل النظام"></div><div class="field"><label>كلمة المرور *</label><input id="viewerPassword" type="password" required minlength="8" maxlength="128" autocomplete="new-password"></div><div class="field"><label>تأكيد كلمة المرور *</label><input id="viewerPasswordConfirm" type="password" required minlength="8" maxlength="128" autocomplete="new-password"></div><div class="field full"><button class="btn btn-primary" type="submit">＋ إنشاء حساب المراجع</button></div></form><p style="font-size:10px;color:var(--muted);line-height:1.8;margin-bottom:0">الحساب الجديد يبدأ بصلاحية مشاهدة فقط، وتكون كل فئات البيانات الحساسة مخفية افتراضياً. لا يستطيع المراجع إضافة أو تعديل أو حذف أو ترحيل أي سجل.</p></div>'+
+   '<div class="panel"><div class="panel-head"><h3>حسابات المراجعين</h3><span>'+users.length+' حساب</span></div><div class="table-wrap"><table><thead><tr><th>الحساب</th><th>الحالة</th><th>البيانات المسموح بمشاهدتها</th><th>إدارة الحساب</th></tr></thead><tbody>'+rows+'</tbody></table></div><p style="font-size:10px;color:var(--muted);line-height:1.8;margin-bottom:0">ملاحظة: الرواتب والخصومات في خيار واحد لأن قيمها محفوظة معاً في سجل كشف الراتب نفسه؛ فصلها يتطلب إعادة تصميم نموذج البيانات حتى لا تظهر بيانات الخصم عند السماح بالراتب فقط.</p></div>';
+  root.querySelector('#refreshViewerUsers')?.addEventListener('click',renderUserManagement);
+  root.querySelector('#viewerCreateForm')?.addEventListener('submit',createViewerAccount);
+  root.querySelectorAll('[data-viewer-permission]').forEach(el=>el.addEventListener('change',()=>setViewerPermission(el.dataset.userId,el.dataset.category,el.checked)));
+  root.querySelectorAll('[data-viewer-toggle]').forEach(el=>el.addEventListener('click',()=>setViewerActive(el.dataset.userId,el.dataset.active==='true')));
+  root.querySelectorAll('[data-viewer-reset]').forEach(el=>el.addEventListener('click',()=>resetViewerPassword(el.dataset.userId)));
+ }catch(err){root.innerHTML='<div class="page-placeholder"><h2>تعذر تحميل إدارة المستخدمين</h2><p>'+esc(err.message)+'</p><button class="btn btn-light" onclick="renderUserManagement()">إعادة المحاولة</button></div>'}
+}
+async function createViewerAccount(e){
+ e.preventDefault();if(currentProfile?.role!=='admin')return;
+ const password=document.getElementById('viewerPassword').value;
+ if(password!==document.getElementById('viewerPasswordConfirm').value){toast('كلمتا المرور غير متطابقتين.');return}
+ const btn=e.submitter;if(btn){btn.disabled=true;btn.textContent='جارٍ إنشاء الحساب...'}
+ try{
+  await callAccountGateway({action:'create_viewer',username:document.getElementById('viewerUsername').value.trim(),full_name:document.getElementById('viewerFullName').value.trim(),password});
+  toast('تم إنشاء حساب المراجع.');await renderUserManagement();
+ }catch(err){toast('تعذر إنشاء الحساب: '+err.message);if(btn){btn.disabled=false;btn.textContent='＋ إنشاء حساب المراجع'}}
+}
+async function setViewerPermission(userId,category,enabled){
+ try{await callAccountGateway({action:'set_permission',user_id:userId,category,enabled});toast('تم تحديث صلاحية المشاهدة.')}
+ catch(err){toast('تعذر تحديث الصلاحية: '+err.message);await renderUserManagement()}
+}
+async function setViewerActive(userId,active){
+ if(!confirm(active?'تأكيد إعادة تفعيل حساب المراجع؟':'تأكيد إيقاف حساب المراجع؟'))return;
+ try{await callAccountGateway({action:'set_active',user_id:userId,active});toast(active?'تمت إعادة تفعيل الحساب.':'تم إيقاف الحساب.');await renderUserManagement()}
+ catch(err){toast('تعذر تحديث حالة الحساب: '+err.message)}
+}
+async function resetViewerPassword(userId){
+ const password=prompt('اكتب كلمة المرور الجديدة (8 أحرف على الأقل):');if(password===null)return;
+ if(password.length<8||password.length>128){toast('كلمة المرور يجب أن تكون بين 8 و128 حرفاً.');return}
+ const confirmPassword=prompt('أعد كتابة كلمة المرور للتأكيد:');if(confirmPassword===null)return;
+ if(password!==confirmPassword){toast('كلمتا المرور غير متطابقتين.');return}
+ try{await callAccountGateway({action:'reset_password',user_id:userId,password});toast('تم تغيير كلمة المرور.')}
+ catch(err){toast('تعذر تغيير كلمة المرور: '+err.message)}
+}
+document.getElementById('content').addEventListener('submit',e=>{if(currentProfile?.role==='viewer'){e.preventDefault();e.stopImmediatePropagation();toast('حساب المراجع للعرض فقط.')}},true);
+
+async function initializeSupabase(){
  const status=document.getElementById('supabaseStatus');
  try{
   if(!window.supabase?.createClient) throw new Error('تعذر تحميل مكتبة Supabase. تحقق من اتصال الإنترنت.');
