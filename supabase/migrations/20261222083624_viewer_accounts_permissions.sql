@@ -43,7 +43,7 @@ set username = excluded.username,
 
 create table if not exists public.viewer_permissions (
   user_id uuid not null references public.profiles(id) on delete cascade,
-  category text not null check (category in ('employee_payroll', 'employee_advances', 'financial_reports')),
+  category text not null check (category in ('employee_payroll', 'employee_advances', 'employee_private_records', 'financial_reports')),
   enabled boolean not null default false,
   updated_by uuid null references public.profiles(id) on delete set null,
   updated_at timestamptz not null default now(),
@@ -177,6 +177,13 @@ begin
         'payroll_details',
         'payroll_periods'
       ) then 'employee_payroll'
+      when pol.tablename in (
+        'employee_documents',
+        'employee_disciplinary_records',
+        'employee_leave_balances',
+        'employee_leave_requests',
+        'employee_leave_transactions'
+      ) then 'employee_private_records'
       when pol.tablename in (
         'employee_advance_repayments',
         'employee_advances',
