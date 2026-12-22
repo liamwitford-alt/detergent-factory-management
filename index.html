@@ -344,7 +344,6 @@ body.viewer-mode #content button:not(.btn-light){display:none!important}
     <button data-page="accounts"><span class="ico">▧</span>الحسابات والقيود</button>
     <button data-page="reports"><span class="ico">▥</span>التقارير المالية</button>
     <button data-page="settings"><span class="ico">⚙</span>الإعدادات</button>
-    <button class="admin-only" data-page="users"><span class="ico">♙</span>إدارة المستخدمين</button>
     <button data-page="manual"><span class="ico">📘</span>طريقة الاستعمال</button>
   </nav>
   <div class="side-bottom"><div class="user-mini"><div class="avatar" id="sideAvatar">م</div><div><b id="sideUserName">المستخدم</b><br><span id="sideUserRole">—</span></div></div>الإصدار التجريبي · واجهة أولية</div>
@@ -587,7 +586,7 @@ async function loadAndValidateProfile(user){
  status.className='connection-status';
  // Replace the static HTML placeholder/demo screen immediately after authentication.
  const requestedPage=location.hash.replace(/^#/,'');
- const allowedPages=['dashboard','products','inventory','production','purchases','sales','expenses','employees','accounts','reports','settings','users','manual'];
+ const allowedPages=['dashboard','products','inventory','production','purchases','sales','expenses','employees','accounts','reports','settings','manual'];
  go(allowedPages.includes(requestedPage)?requestedPage:'dashboard');
 }
 async function rejectCurrentSession(message){
@@ -674,7 +673,7 @@ document.getElementById('logoutBtn').addEventListener('click',async()=>{
  finally{btn.disabled=false}
 });
 
-const labels={dashboard:'لوحة التحكم',products:'المنتجات والخامات',inventory:'المخازن والمخزون',production:'الإنتاج والتصنيع',purchases:'المشتريات والموردون',sales:'المبيعات والعملاء',expenses:'المصروفات',employees:'الموظفون والرواتب',accounts:'الحسابات والقيود',reports:'التقارير المالية',settings:'الإعدادات',users:'إدارة المستخدمين',manual:'طريقة الاستعمال'};
+const labels={dashboard:'لوحة التحكم',products:'المنتجات والخامات',inventory:'المخازن والمخزون',production:'الإنتاج والتصنيع',purchases:'المشتريات والموردون',sales:'المبيعات والعملاء',expenses:'المصروفات',employees:'الموظفون والرواتب',accounts:'الحسابات والقيود',reports:'التقارير المالية',settings:'الإعدادات',manual:'طريقة الاستعمال'};
 const icons={products:'◈',inventory:'▤',production:'⚙',purchases:'🛒',sales:'▣',expenses:'↗',employees:'♙',accounts:'▧',reports:'▥',settings:'⚙'};
 // Product catalog is stored in Supabase. No demo products are seeded or migrated.
 let products=[];
@@ -684,7 +683,7 @@ let productUnits=[];
 let productCategories=[];
 const dbTypeToUi={finished_product:'finished',raw_material:'raw',packaging_material:'pack',semi_finished:'semi'};
 const uiTypeToDb={finished:'finished_product',raw:'raw_material',pack:'packaging_material',semi:'semi_finished'};
-async function go(page){if(!document.body.classList.contains('authenticated'))return;const root=document.getElementById('content');document.querySelectorAll('[data-page]').forEach(b=>b.classList.toggle('active',b.dataset.page===page));document.getElementById('crumb').textContent=labels[page]||'لوحة التحكم';closeSidebarMenu();if(page==='dashboard'){location.hash='';renderDashboard();return}location.hash=page;if(page==='products'){renderProducts();return}if(page==='inventory'){renderInventory();return}if(page==='expenses'){renderExpenses();return}if(page==='purchases'){renderPurchases();return}if(page==='production'){renderProduction();return}if(page==='sales'){renderSales();return}if(page==='accounts'){renderAccounts();return}if(page==='reports'){renderReports();return}if(page==='employees'){renderEmployees();return}if(page==='settings'){renderSettings();return}if(page==='users'){root.innerHTML='<div class="page-placeholder">إدارة الحسابات تتم من Supabase Authentication.</div>';return}if(page==='manual'){renderManual();return}root.innerHTML=`<div class="page-head"><div><h1>${labels[page]}</h1><p>إدارة ${labels[page]} ومتابعة العمليات الخاصة بالمصنع.</p></div><button class="btn btn-primary" onclick="toast('سيتم تجهيز شاشة هذا القسم في الخطوة التالية')">＋ إضافة جديد</button></div><div class="page-placeholder"><div class="placeholder-icon">${icons[page]||'▦'}</div><h2>قسم ${labels[page]}</h2><p>تم تجهيز مكان هذا القسم ضمن تصميم النظام. سنبني شاشة العمل الخاصة به ونربطها بالبيانات الفعلية تدريجياً.</p><button class="btn btn-light" onclick="go('dashboard')">العودة إلى لوحة التحكم</button><div class="mini-cards"><div class="mini-card"><b>واجهة القسم</b><span>التصميم الأساسي جاهز للتطوير</span></div><div class="mini-card"><b>العمليات</b><span>إضافة وتعديل وعرض السجلات</span></div><div class="mini-card"><b>البيانات</b><span>سيتم الربط مع قاعدة البيانات الحالية</span></div></div></div>`}
+async function go(page){if(!document.body.classList.contains('authenticated'))return;const root=document.getElementById('content');document.querySelectorAll('[data-page]').forEach(b=>b.classList.toggle('active',b.dataset.page===page));document.getElementById('crumb').textContent=labels[page]||'لوحة التحكم';closeSidebarMenu();if(page==='dashboard'){location.hash='';renderDashboard();return}location.hash=page;if(page==='products'){renderProducts();return}if(page==='inventory'){renderInventory();return}if(page==='expenses'){renderExpenses();return}if(page==='purchases'){renderPurchases();return}if(page==='production'){renderProduction();return}if(page==='sales'){renderSales();return}if(page==='accounts'){renderAccounts();return}if(page==='reports'){renderReports();return}if(page==='employees'){renderEmployees();return}if(page==='settings'){renderSettings();return}if(page==='manual'){renderManual();return}root.innerHTML=`<div class="page-head"><div><h1>${labels[page]}</h1><p>إدارة ${labels[page]} ومتابعة العمليات الخاصة بالمصنع.</p></div><button class="btn btn-primary" onclick="toast('سيتم تجهيز شاشة هذا القسم في الخطوة التالية')">＋ إضافة جديد</button></div><div class="page-placeholder"><div class="placeholder-icon">${icons[page]||'▦'}</div><h2>قسم ${labels[page]}</h2><p>تم تجهيز مكان هذا القسم ضمن تصميم النظام. سنبني شاشة العمل الخاصة به ونربطها بالبيانات الفعلية تدريجياً.</p><button class="btn btn-light" onclick="go('dashboard')">العودة إلى لوحة التحكم</button><div class="mini-cards"><div class="mini-card"><b>واجهة القسم</b><span>التصميم الأساسي جاهز للتطوير</span></div><div class="mini-card"><b>العمليات</b><span>إضافة وتعديل وعرض السجلات</span></div><div class="mini-card"><b>البيانات</b><span>سيتم الربط مع قاعدة البيانات الحالية</span></div></div></div>`}
 // Suppliers module: supplier master data stored directly in Supabase.
 let suppliers=[];
 async function loadSuppliers(){
