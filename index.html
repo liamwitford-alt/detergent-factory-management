@@ -306,7 +306,8 @@ body.viewer-mode #content .quick,
 body.viewer-mode #content [onclick*="open"],
 body.viewer-mode #content .modal-backdrop{display:none!important}
 body.viewer-mode #content button:not(.btn-light){display:none!important}
-\n</style>
+
+</style>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 </head>
 <body>
@@ -320,7 +321,7 @@ body.viewer-mode #content button:not(.btn-light){display:none!important}
   <div class="field"><label for="loginUsername">اسم المستخدم</label><input id="loginUsername" type="text" autocomplete="username" required placeholder="اكتب اسم المستخدم" dir="ltr"></div>
   <div class="field"><label for="loginPassword">كلمة المرور</label><input id="loginPassword" type="password" autocomplete="current-password" required placeholder="أدخل كلمة المرور" dir="ltr"></div>
   <button class="btn btn-primary auth-submit" id="loginSubmit" type="submit">دخول</button>
-  <div class="auth-hint">الدخول متاح للحسابات المسجلة والمصرّح لها في النظام.</div>
+  <div class="auth-hint">للحسابات الحالية يمكن استخدام البريد الإلكتروني أو الجزء الذي يسبق علامة @. حسابات المراجعين تستخدم اسم المستخدم.</div>
  </form>
 </div>
 
