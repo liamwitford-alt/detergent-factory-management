@@ -233,6 +233,59 @@ body.authenticated #loginScreen{display:none}
     padding-left: 8px;
   }
 }
+
+/* Persistent navigation: keep desktop sections available while scrolling. */
+@media (min-width: 721px) {
+  .sidebar {
+    position: sticky;
+    top: 0;
+    align-self: flex-start;
+    height: 100vh;
+    max-height: 100vh;
+    overflow-y: auto;
+  }
+}
+/* Mobile floating menu control stays reachable anywhere in a long page. */
+.mobile-menu-fab {
+  display: none;
+}
+.mobile-menu-backdrop {
+  display: none;
+}
+@media (max-width: 720px) {
+  .mobile-menu-fab {
+    display: inline-flex;
+    position: fixed;
+    right: 16px;
+    bottom: max(16px, env(safe-area-inset-bottom));
+    z-index: 45;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-height: 48px;
+    padding: 0 17px;
+    border: 0;
+    border-radius: 999px;
+    background: var(--nav);
+    color: #fff;
+    box-shadow: 0 8px 24px rgba(20,36,58,.28);
+    font: inherit;
+    font-size: 13px;
+    font-weight: 800;
+    cursor: pointer;
+  }
+  .mobile-menu-fab:active { transform: scale(.97); }
+  .mobile-menu-fab .fab-icon { font-size: 19px; line-height: 1; }
+  .mobile-menu-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 49;
+    background: rgba(9,20,35,.42);
+  }
+  #appShell.menu-open .mobile-menu-backdrop { display: block; }
+  #appShell.menu-open .mobile-menu-fab { display: none; }
+  .sidebar { z-index: 50; }
+}
 </style>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 </head>
@@ -274,6 +327,8 @@ body.authenticated #loginScreen{display:none}
   </nav>
   <div class="side-bottom"><div class="user-mini"><div class="avatar" id="sideAvatar">م</div><div><b id="sideUserName">المستخدم</b><br><span id="sideUserRole">—</span></div></div>الإصدار التجريبي · واجهة أولية</div>
 </aside>
+<div class="mobile-menu-backdrop" id="mobileMenuBackdrop" aria-hidden="true"></div>
+<button class="mobile-menu-fab" id="mobileMenuFab" type="button" aria-label="فتح قائمة الأقسام" aria-controls="sidebar" aria-expanded="false"><span class="fab-icon">☰</span><span>الأقسام</span></button>
 <main class="main">
 <header class="topbar">
   <div class="top-right"><button class="menu-toggle" id="menuToggle">☰</button><div class="crumb">الرئيسية <b id="crumb">لوحة التحكم</b></div></div>
@@ -602,7 +657,7 @@ let productUnits=[];
 let productCategories=[];
 const dbTypeToUi={finished_product:'finished',raw_material:'raw',packaging_material:'pack',semi_finished:'semi'};
 const uiTypeToDb={finished:'finished_product',raw:'raw_material',pack:'packaging_material',semi:'semi_finished'};
-function go(page){if(!document.body.classList.contains('authenticated'))return;document.querySelectorAll('[data-page]').forEach(b=>b.classList.toggle('active',b.dataset.page===page));document.getElementById('crumb').textContent=labels[page]||'لوحة التحكم';document.getElementById('sidebar').classList.remove('open');const root=document.getElementById('content');if(page==='dashboard'){location.hash='';renderDashboard();return}location.hash=page;if(page==='products'){renderProducts();return}if(page==='inventory'){renderInventory();return}if(page==='expenses'){renderExpenses();return}if(page==='purchases'){renderPurchases();return}if(page==='production'){renderProduction();return}if(page==='sales'){renderSales();return}if(page==='accounts'){renderAccounts();return}if(page==='reports'){renderReports();return}if(page==='employees'){renderEmployees();return}if(page==='settings'){renderSettings();return}if(page==='manual'){renderManual();return}root.innerHTML=`<div class="page-head"><div><h1>${labels[page]}</h1><p>إدارة ${labels[page]} ومتابعة العمليات الخاصة بالمصنع.</p></div><button class="btn btn-primary" onclick="toast('سيتم تجهيز شاشة هذا القسم في الخطوة التالية')">＋ إضافة جديد</button></div><div class="page-placeholder"><div class="placeholder-icon">${icons[page]||'▦'}</div><h2>قسم ${labels[page]}</h2><p>تم تجهيز مكان هذا القسم ضمن تصميم النظام. سنبني شاشة العمل الخاصة به ونربطها بالبيانات الفعلية تدريجياً.</p><button class="btn btn-light" onclick="go('dashboard')">العودة إلى لوحة التحكم</button><div class="mini-cards"><div class="mini-card"><b>واجهة القسم</b><span>التصميم الأساسي جاهز للتطوير</span></div><div class="mini-card"><b>العمليات</b><span>إضافة وتعديل وعرض السجلات</span></div><div class="mini-card"><b>البيانات</b><span>سيتم الربط مع قاعدة البيانات الحالية</span></div></div></div>`}
+function go(page){if(!document.body.classList.contains('authenticated'))return;document.querySelectorAll('[data-page]').forEach(b=>b.classList.toggle('active',b.dataset.page===page));document.getElementById('crumb').textContent=labels[page]||'لوحة التحكم';closeSidebarMenu();const root=document.getElementById('content');if(page==='dashboard'){location.hash='';renderDashboard();return}location.hash=page;if(page==='products'){renderProducts();return}if(page==='inventory'){renderInventory();return}if(page==='expenses'){renderExpenses();return}if(page==='purchases'){renderPurchases();return}if(page==='production'){renderProduction();return}if(page==='sales'){renderSales();return}if(page==='accounts'){renderAccounts();return}if(page==='reports'){renderReports();return}if(page==='employees'){renderEmployees();return}if(page==='settings'){renderSettings();return}if(page==='manual'){renderManual();return}root.innerHTML=`<div class="page-head"><div><h1>${labels[page]}</h1><p>إدارة ${labels[page]} ومتابعة العمليات الخاصة بالمصنع.</p></div><button class="btn btn-primary" onclick="toast('سيتم تجهيز شاشة هذا القسم في الخطوة التالية')">＋ إضافة جديد</button></div><div class="page-placeholder"><div class="placeholder-icon">${icons[page]||'▦'}</div><h2>قسم ${labels[page]}</h2><p>تم تجهيز مكان هذا القسم ضمن تصميم النظام. سنبني شاشة العمل الخاصة به ونربطها بالبيانات الفعلية تدريجياً.</p><button class="btn btn-light" onclick="go('dashboard')">العودة إلى لوحة التحكم</button><div class="mini-cards"><div class="mini-card"><b>واجهة القسم</b><span>التصميم الأساسي جاهز للتطوير</span></div><div class="mini-card"><b>العمليات</b><span>إضافة وتعديل وعرض السجلات</span></div><div class="mini-card"><b>البيانات</b><span>سيتم الربط مع قاعدة البيانات الحالية</span></div></div></div>`}
 // Suppliers module: supplier master data stored directly in Supabase.
 let suppliers=[];
 async function loadSuppliers(){
@@ -1436,7 +1491,19 @@ async function renderDashboard(){
 }
 const dashboardMarkup=document.getElementById('content').innerHTML;
 document.querySelectorAll('[data-page]').forEach(b=>b.addEventListener('click',()=>go(b.dataset.page)));
-document.getElementById('menuToggle').addEventListener('click',()=>document.getElementById('sidebar').classList.toggle('open'));
+function setSidebarMenuOpen(open){
+ const sidebar=document.getElementById('sidebar');
+ const shell=document.getElementById('appShell');
+ const fab=document.getElementById('mobileMenuFab');
+ sidebar.classList.toggle('open',open);
+ shell.classList.toggle('menu-open',open);
+ if(fab)fab.setAttribute('aria-expanded',String(open));
+}
+function closeSidebarMenu(){setSidebarMenuOpen(false)}
+document.getElementById('menuToggle').addEventListener('click',()=>setSidebarMenuOpen(!document.getElementById('sidebar').classList.contains('open')));
+document.getElementById('mobileMenuFab').addEventListener('click',()=>setSidebarMenuOpen(true));
+document.getElementById('mobileMenuBackdrop').addEventListener('click',closeSidebarMenu);
+document.addEventListener('keydown',e=>{if(e.key==='Escape')closeSidebarMenu()});
 let toastTimer;function toast(msg){const t=document.getElementById('toast');t.textContent=msg;t.classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.classList.remove('show'),2600)}
 
 initializeSupabase();
