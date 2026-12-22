@@ -531,6 +531,7 @@ body.viewer-mode:not(.viewer-finance-enabled) #content .dashboard-grid + .panel{
 const SUPABASE_URL = 'https://zbxwfgkdkcuvslownrmc.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_6-9EyFrCpg1A2IQ4mLhvLw_1asHKXuR';
 // Viewer audit accounts: database RLS is the enforcement layer; UI hiding is only a usability aid.
+// Viewer visibility changes are re-read whenever the viewer navigates between sections.
 let supabaseClient = null;
 let currentProfile = null;
 let currentViewerPermissions = {};
