@@ -79,13 +79,17 @@ jobs:
           CREATE FUNCTION public.has_factory_admin_access() RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT false $$;
           CREATE TABLE public.products (id integer primary key, name text);
           CREATE TABLE public.payroll_details (id integer primary key, net_amount numeric);
+          CREATE TABLE public.employee_documents (id integer primary key, document_name text);
           ALTER TABLE public.products ENABLE ROW LEVEL SECURITY;
           ALTER TABLE public.payroll_details ENABLE ROW LEVEL SECURITY;
+          ALTER TABLE public.employee_documents ENABLE ROW LEVEL SECURITY;
           CREATE POLICY factory_select_access ON public.products FOR SELECT TO authenticated USING (has_factory_access());
           CREATE POLICY factory_admin_all ON public.products FOR ALL TO authenticated USING (has_factory_admin_access()) WITH CHECK (has_factory_admin_access());
           CREATE POLICY factory_select_access ON public.payroll_details FOR SELECT TO authenticated USING (has_factory_access());
           CREATE POLICY factory_admin_all ON public.payroll_details FOR ALL TO authenticated USING (has_factory_admin_access()) WITH CHECK (has_factory_admin_access());
-          GRANT SELECT, INSERT, UPDATE, DELETE ON public.products, public.payroll_details TO authenticated;
+          CREATE POLICY factory_select_access ON public.employee_documents FOR SELECT TO authenticated USING (has_factory_access());
+          CREATE POLICY factory_admin_all ON public.employee_documents FOR ALL TO authenticated USING (has_factory_admin_access()) WITH CHECK (has_factory_admin_access());
+          GRANT SELECT, INSERT, UPDATE, DELETE ON public.products, public.payroll_details, public.employee_documents TO authenticated;
           INSERT INTO auth.users(id,email) VALUES
             ('00000000-0000-0000-0000-000000000001','admin@example.test'),
             ('00000000-0000-0000-0000-000000000002','owner@example.test'),
@@ -96,6 +100,7 @@ jobs:
             ('00000000-0000-0000-0000-000000000003','Viewer','pending');
           INSERT INTO public.products VALUES (1,'Product');
           INSERT INTO public.payroll_details VALUES (1,1000);
+          INSERT INTO public.employee_documents VALUES (1,'Private document');
           SQL
       - name: Apply migration to isolated PostgreSQL
         env:
@@ -110,16 +115,19 @@ jobs:
           INSERT INTO public.viewer_permissions(user_id,category,enabled) VALUES
             ('00000000-0000-0000-0000-000000000003','employee_payroll',false),
             ('00000000-0000-0000-0000-000000000003','employee_advances',false),
+            ('00000000-0000-0000-0000-000000000003','employee_private_records',false),
             ('00000000-0000-0000-0000-000000000003','financial_reports',false);
           SET ROLE authenticated;
           SELECT set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000003',false);
           DO $$
-          DECLARE product_count integer; payroll_count integer;
+          DECLARE product_count integer; payroll_count integer; private_count integer;
           BEGIN
             SELECT count(*) INTO product_count FROM public.products;
             SELECT count(*) INTO payroll_count FROM public.payroll_details;
+            SELECT count(*) INTO private_count FROM public.employee_documents;
             IF product_count <> 1 THEN RAISE EXCEPTION 'Viewer should read operational products'; END IF;
             IF payroll_count <> 0 THEN RAISE EXCEPTION 'Viewer should not read payroll by default'; END IF;
+            IF private_count <> 0 THEN RAISE EXCEPTION 'Viewer should not read private employee records by default'; END IF;
           END $$;
           RESET ROLE;
           UPDATE public.viewer_permissions SET enabled=true
