@@ -530,6 +530,7 @@ body.viewer-mode:not(.viewer-finance-enabled) #content .dashboard-grid + .panel{
 // Public browser configuration. Publishable keys are intended to be exposed in client-side apps.
 const SUPABASE_URL = 'https://zbxwfgkdkcuvslownrmc.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_6-9EyFrCpg1A2IQ4mLhvLw_1asHKXuR';
+// Viewer audit accounts: database RLS is the enforcement layer; UI hiding is only a usability aid.
 let supabaseClient = null;
 let currentProfile = null;
 let currentViewerPermissions = {};
