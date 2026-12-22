@@ -73,9 +73,6 @@ begin
   ) then
     raise exception 'لا يمكن إلغاء هذا الإدخال لوجود حركات مخزون لاحقة للصنف نفسه في هذا المخزن. راجع الحركات أو استخدم تصحيح الرصيد.';
   end if;
-    raise exception 'الرصيد الحالي لا يسمح بعكس هذه الكمية؛ لم يتم إجراء أي تغيير';
-  end if;
-
   select coalesce(sum(case
     when sm.movement_type in ('purchase','production_in','transfer_in','adjustment_in','return_in') then sm.quantity
     when sm.movement_type in ('production_out','sale','transfer_out','adjustment_out','return_out') then -sm.quantity
