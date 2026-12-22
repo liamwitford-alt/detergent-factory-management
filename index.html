@@ -1317,7 +1317,7 @@ async function saveSalesReturn(e){e.preventDefault();const btn=e.submitter;try{i
 async function postSalesReturn(id){if(!confirm('ترحيل مرتجع المبيعات؟ سيتم تخفيض رصيد العميل وعكس الإيراد. الأصناف السليمة فقط ستعود للمخزون، ولن يتم رد مبلغ نقدي تلقائياً.'))return;try{const {error}=await supabaseClient.rpc('post_sales_return',{p_sales_return_id:id});if(error)throw error;toast('تم ترحيل المرتجع وتحديث الحسابات والمخزون.');await renderSales()}catch(err){toast('تعذر ترحيل المرتجع: '+err.message);console.error(err)}}
 
 // Accounting, cash/bank and financial reports.
-let chartAccounts=[],cashAccounts=[],cashTransactions=[],journalHeaders=[],journalLines=[],accountBalances=[],cashBalances=[],companyBranches=[];
+let chartAccounts=[],cashAccounts=[],cashTransactions=[],journalHeaders=[],journalLines=[],accountBalances=[],cashBalances=[];
 async function loadAccountingData(){const [a,c,t,j,l,ab,cb,br]=await Promise.all([
  supabaseClient.from('accounts').select('id,account_code,account_name_ar,account_type,normal_balance,parent_id,is_postable,is_active').order('account_code'),
  supabaseClient.from('cash_bank_accounts').select('*').order('account_code'),
