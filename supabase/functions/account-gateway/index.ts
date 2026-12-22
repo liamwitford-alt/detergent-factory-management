@@ -9,12 +9,14 @@ const corsOrigins = new Set([
 const categories = new Set([
   "employee_payroll",
   "employee_advances",
+  "employee_private_records",
   "financial_reports",
 ]);
 
 const categoryLabels: Record<string, string> = {
   employee_payroll: "الرواتب والخصومات",
   employee_advances: "السلف والقروض",
+  employee_private_records: "ملفات الموظفين والجزاءات والإجازات",
   financial_reports: "التقارير المالية",
 };
 
