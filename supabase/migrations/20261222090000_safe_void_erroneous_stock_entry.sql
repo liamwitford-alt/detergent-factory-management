@@ -38,13 +38,30 @@ begin
   if not found then
     raise exception 'حركة المخزون غير موجودة';
   end if;
-  if v_movement.movement_type <> 'adjustment_in' or v_movement.reference_id is not null then
+  if v_movement.movement_type <> 'adjustment_in'
+     or v_movement.reference_type is not null
+     or v_movement.reference_id is not null then
     raise exception 'يسمح بإلغاء إدخالات التسوية اليدوية الواردة فقط؛ عالج الفواتير والإنتاج والتحويلات من مستنداتها الأصلية';
   end if;
   if v_movement.voided_at is not null then
     raise exception 'تم إلغاء هذا الإدخال من قبل';
   end if;
 
+  -- Lock the balance row before checking the ledger. Stock movement writers
+  -- update this same row, so concurrent receipts/issues must finish first.
+  select sb.quantity into v_balance
+  from public.stock_balances sb
+  where sb.product_id = v_movement.product_id
+    and sb.warehouse_id = v_movement.warehouse_id
+    and sb.unit_id = v_movement.unit_id
+  for update;
+
+  if not found or v_balance < v_movement.quantity then
+    raise exception 'الرصيد الحالي لا يسمح بعكس هذه الكمية؛ لم يتم إجراء أي تغيير';
+  end if;
+
+  -- Re-check after acquiring the balance lock to avoid a concurrent movement
+  -- slipping between the dependency check and the reversal.
   if exists (
     select 1
     from public.stock_movements later
@@ -56,15 +73,6 @@ begin
   ) then
     raise exception 'لا يمكن إلغاء هذا الإدخال لوجود حركات مخزون لاحقة للصنف نفسه في هذا المخزن. راجع الحركات أو استخدم تصحيح الرصيد.';
   end if;
-
-  select coalesce(sb.quantity, 0) into v_balance
-  from public.stock_balances sb
-  where sb.product_id = v_movement.product_id
-    and sb.warehouse_id = v_movement.warehouse_id
-    and sb.unit_id = v_movement.unit_id
-  for update;
-
-  if not found or v_balance < v_movement.quantity then
     raise exception 'الرصيد الحالي لا يسمح بعكس هذه الكمية؛ لم يتم إجراء أي تغيير';
   end if;
 
