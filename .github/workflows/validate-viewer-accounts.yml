@@ -35,9 +35,10 @@ jobs:
           node <<'NODE'
           const fs = require('fs');
           const html = fs.readFileSync('index.html', 'utf8');
-          const scripts = [...html.matchAll(/<script(?:\\s[^>]*)?>([\\s\\S]*?)<\\/script>/g)];
-          if (!scripts.length) throw new Error('Inline script not found');
-          fs.writeFileSync('/tmp/factory-inline.js', scripts.at(-1)[1]);
+          const start = html.lastIndexOf('<script>');
+          const end = html.indexOf('</script>', start);
+          if (start < 0 || end < 0) throw new Error('Inline script not found');
+          fs.writeFileSync('/tmp/factory-inline.js', html.slice(start + 8, end));
           NODE
           node --check /tmp/factory-inline.js
       - uses: denoland/setup-deno@v2
