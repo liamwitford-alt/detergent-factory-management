@@ -7,6 +7,9 @@ on:
       - feat/viewer-audit-accounts
     paths:
       - .github/workflows/validate-viewer-accounts.yml
+      - index.html
+      - supabase/functions/account-gateway/index.ts
+      - supabase/migrations/*.sql
 
 permissions:
   contents: read
