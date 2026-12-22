@@ -29,7 +29,7 @@
 .logout-btn{border:1px solid var(--line);background:#fff;color:#59677a;border-radius:9px;padding:8px 11px;font-size:11px;font-weight:700;cursor:pointer}
 .logout-btn:hover{border-color:var(--red);color:#c44f4f}
 .demo-notice{background:#fff5e5;border:1px solid #f3dfb9;color:#8c641e;border-radius:10px;padding:11px 14px;margin:0 0 16px;font-size:11px;line-height:1.8}
-body.owner-mode .content::before{content:'حساب صاحب المصنع: يمكنك الاطلاع على البيانات وإضافة المنتجات والموظفين وتحديد أسعار البيع الافتراضية. العمليات المالية والترحيل محصورة بمسؤول النظام.';display:block;background:#eef6ff;border:1px solid #d7e7fa;color:#365d82;border-radius:10px;padding:10px 13px;margin:0 0 14px;font-size:11px;line-height:1.8}
+body.owner-mode .content::before{content:'حساب صاحب المصنع: يمكنك إدخال بيانات التشغيل مثل الأصناف والخامات ووصفات التصنيع وأوامر الإنتاج ومتابعة النتائج. الترحيل المحاسبي والإعدادات المالية مسؤولية مسؤول النظام.';display:block;background:#eef6ff;border:1px solid #d7e7fa;color:#365d82;border-radius:10px;padding:10px 13px;margin:0 0 14px;font-size:11px;line-height:1.8}
 body:not(.authenticated) .app{display:none}
 body.authenticated #loginScreen{display:none}
 
@@ -503,6 +503,10 @@ async function loadAndValidateProfile(user){
  const status=document.getElementById('supabaseStatus');
  status.textContent='تم تسجيل الدخول · الاتصال بقاعدة البيانات جاهز';
  status.className='connection-status';
+ // Replace the static HTML placeholder/demo screen immediately after authentication.
+ const requestedPage=location.hash.replace(/^#/,'');
+ const allowedPages=['dashboard','products','inventory','production','purchases','sales','expenses','employees','accounts','reports','settings','manual'];
+ go(allowedPages.includes(requestedPage)?requestedPage:'dashboard');
 }
 async function rejectCurrentSession(message){
  try{await supabaseClient.auth.signOut()}catch(e){console.error('Sign out after profile rejection failed:',e)}
