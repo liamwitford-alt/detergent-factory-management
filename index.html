@@ -306,8 +306,6 @@ body.viewer-mode #content .quick,
 body.viewer-mode #content [onclick*="open"],
 body.viewer-mode #content .modal-backdrop{display:none!important}
 body.viewer-mode #content button:not(.btn-light){display:none!important}
-body.viewer-mode:not(.viewer-finance-enabled) #content .dashboard-grid > .panel:first-child,
-body.viewer-mode:not(.viewer-finance-enabled) #content .dashboard-grid + .panel{display:none!important}
 
 </style>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -320,10 +318,10 @@ body.viewer-mode:not(.viewer-finance-enabled) #content .dashboard-grid + .panel{
   <h1>تسجيل الدخول</h1>
   <p>سجّل الدخول باستخدام حسابك للوصول إلى نظام إدارة المصنع.</p>
   <div class="auth-error" id="loginError" role="alert"></div>
-  <div class="field"><label for="loginUsername">اسم المستخدم</label><input id="loginUsername" type="text" autocomplete="username" required placeholder="اكتب اسم المستخدم" dir="ltr"></div>
+  <div class="field"><label for="loginUsername">البريد الإلكتروني</label><input id="loginUsername" type="email" autocomplete="username" required placeholder="اكتب البريد الإلكتروني" dir="ltr"></div>
   <div class="field"><label for="loginPassword">كلمة المرور</label><input id="loginPassword" type="password" autocomplete="current-password" required placeholder="أدخل كلمة المرور" dir="ltr"></div>
   <button class="btn btn-primary auth-submit" id="loginSubmit" type="submit">دخول</button>
-  <div class="auth-hint">للحسابات الحالية يمكن استخدام البريد الإلكتروني أو الجزء الذي يسبق علامة @. حسابات المراجعين تستخدم اسم المستخدم.</div>
+  <div class="auth-hint">سجّل الدخول باستخدام البريد الإلكتروني وكلمة المرور المسجلين في Supabase.</div>
  </form>
 </div>
 
@@ -530,12 +528,9 @@ body.viewer-mode:not(.viewer-finance-enabled) #content .dashboard-grid + .panel{
 // Public browser configuration. Publishable keys are intended to be exposed in client-side apps.
 const SUPABASE_URL = 'https://zbxwfgkdkcuvslownrmc.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_6-9EyFrCpg1A2IQ4mLhvLw_1asHKXuR';
-// Viewer audit accounts: database RLS is the enforcement layer; UI hiding is only a usability aid.
-// Viewer visibility changes are re-read whenever the viewer navigates between sections.
-// Sensitive categories remain server-enforced even if a viewer keeps an old browser tab open.
+// Viewer accounts can read all factory data; database RLS keeps them read-only.
 let supabaseClient = null;
 let currentProfile = null;
-let currentViewerPermissions = {};
 let authEventVersion = 0;
 
 function setAuthError(message){
@@ -555,9 +550,8 @@ function setLoginBusy(busy){
  btn.style.opacity=busy?'.7':'1';
 }
 function showLogin(message=''){
- document.body.classList.remove('authenticated','viewer-mode','viewer-finance-enabled');
+ document.body.classList.remove('authenticated','viewer-mode');
  currentProfile=null;
- currentViewerPermissions={};
  if(message)setAuthError(message);
 }
 function applyProfile(profile){
@@ -565,7 +559,6 @@ function applyProfile(profile){
  const role=profile.role==='admin'?'مسؤول النظام':profile.role==='owner'?'صاحب المصنع':'مراجع · عرض فقط';
  document.body.classList.toggle('owner-mode',profile.role==='owner');
  document.body.classList.toggle('viewer-mode',profile.role==='viewer');
- document.body.classList.toggle('viewer-finance-enabled',profile.role==='viewer'&&currentViewerPermissions.financial_reports===true);
  const initial=name.charAt(0)||'م';
  document.getElementById('topUserName').textContent=name;
  document.getElementById('sideUserName').textContent=name;
@@ -586,12 +579,6 @@ async function loadAndValidateProfile(user){
  if(profile.is_active!==true) throw new Error('هذا الحساب موقوف حالياً. تواصل مع مسؤول النظام.');
  if(!['admin','owner','viewer'].includes(profile.role)) throw new Error('هذا الحساب لا يمتلك دوراً مسموحاً للدخول إلى النظام.');
  currentProfile=profile;
- currentViewerPermissions={};
- if(profile.role==='viewer'){
-  const {data:permissions,error:permissionError}=await supabaseClient.from('viewer_permissions').select('category,enabled').eq('user_id',profile.id);
-  if(permissionError)throw new Error('تعذر تحميل صلاحيات المشاهدة: '+permissionError.message);
-  for(const item of permissions||[])currentViewerPermissions[item.category]=item.enabled===true;
- }
  applyProfile(profile);
  document.body.classList.add('authenticated');
  clearAuthError();
@@ -603,78 +590,11 @@ async function loadAndValidateProfile(user){
  const allowedPages=['dashboard','products','inventory','production','purchases','sales','expenses','employees','accounts','reports','settings','users','manual'];
  go(allowedPages.includes(requestedPage)?requestedPage:'dashboard');
 }
-async function refreshViewerPermissions(){
- if(currentProfile?.role!=='viewer')return;
- const {data,error}=await supabaseClient.from('viewer_permissions').select('category,enabled').eq('user_id',currentProfile.id);
- if(error)throw error;
- currentViewerPermissions={};
- for(const item of data||[])currentViewerPermissions[item.category]=item.enabled===true;
- document.body.classList.toggle('viewer-finance-enabled',currentViewerPermissions.financial_reports===true);
-}
 async function rejectCurrentSession(message){
  try{await supabaseClient.auth.signOut()}catch(e){console.error('Sign out after profile rejection failed:',e)}
  showLogin(message);
 }
 
-async function callAccountGateway(payload){
- const {data,error}=await supabaseClient.functions.invoke('account-gateway',{body:payload});
- if(error){
-  let message=error.message||'تعذر تنفيذ طلب إدارة الحسابات.';
-  try{const body=await error.context?.json();if(body?.error)message=body.error}catch{}
-  throw new Error(message);
- }
- if(data?.error)throw new Error(data.error);
- return data;
-}
-const viewerPermissionLabels={employee_payroll:'الرواتب والخصومات',employee_advances:'السلف والقروض',employee_private_records:'بيانات الموظفين والحضور والملفات والجزاءات والإجازات',financial_reports:'التقارير المالية'};
-async function renderUserManagement(){
- const root=document.getElementById('content');
- if(currentProfile?.role!=='admin'){root.innerHTML='<div class="page-placeholder">هذه الشاشة متاحة لمسؤول النظام فقط.</div>';return}
- root.innerHTML='<div class="page-head"><div><h1>إدارة المستخدمين</h1><p>إنشاء حسابات المراجعين والتحكم في تفعيلها والبيانات التي يمكنهم مشاهدتها.</p></div><button class="btn btn-light" id="refreshViewerUsers">↻ تحديث</button></div><div class="panel"><div class="empty-state">جارٍ تحميل الحسابات...</div></div>';
- try{
-  const result=await callAccountGateway({action:'list_viewers'});
-  const users=result.users||[];
-  const rows=users.length?users.map(u=>{
-   const perms=Object.entries(viewerPermissionLabels).map(([key,label])=>'<label style="display:flex;align-items:center;gap:7px;margin:7px 0;font-size:11px"><input type="checkbox" data-viewer-permission data-user-id="'+u.id+'" data-category="'+key+'" '+(u.permissions?.[key]?'checked':'')+'> '+label+'</label>').join('');
-   return '<tr><td><b>'+esc(u.full_name||'—')+'</b><small class="product-sub" dir="ltr">'+esc(u.username)+'</small></td><td><span class="status '+(u.is_active?'paid':'pending')+'">'+(u.is_active?'نشط':'موقوف')+'</span></td><td>'+perms+'</td><td><div class="row-actions"><button class="tiny-btn" data-viewer-toggle data-user-id="'+u.id+'" data-active="'+(!u.is_active)+'">'+(u.is_active?'إيقاف الحساب':'إعادة التفعيل')+'</button><button class="tiny-btn" data-viewer-reset data-user-id="'+u.id+'">إعادة تعيين كلمة المرور</button></div></td></tr>';
-  }).join(''):'<tr><td colspan="4"><div class="empty-state">لا توجد حسابات مراجع حتى الآن.</div></td></tr>';
-  root.innerHTML='<div class="page-head"><div><h1>إدارة المستخدمين</h1><p>إنشاء حسابات المراجعين والتحكم في تفعيلها والبيانات التي يمكنهم مشاهدتها.</p></div><button class="btn btn-light" id="refreshViewerUsers">↻ تحديث</button></div>'+
-   '<div class="panel" style="margin-bottom:16px"><div class="panel-head"><h3>إنشاء حساب مراجع جديد</h3><span>دخول باسم مستخدم وكلمة مرور دون بريد إلكتروني</span></div><form class="form-grid" id="viewerCreateForm"><div class="field"><label>اسم المستخدم *</label><input id="viewerUsername" required minlength="3" maxlength="32" pattern="[A-Za-z0-9][A-Za-z0-9._-]{2,31}" dir="ltr" placeholder="auditor01"></div><div class="field"><label>اسم المراجع *</label><input id="viewerFullName" required minlength="2" maxlength="100" placeholder="الاسم الظاهر داخل النظام"></div><div class="field"><label>كلمة المرور *</label><input id="viewerPassword" type="password" required minlength="8" maxlength="128" autocomplete="new-password"></div><div class="field"><label>تأكيد كلمة المرور *</label><input id="viewerPasswordConfirm" type="password" required minlength="8" maxlength="128" autocomplete="new-password"></div><div class="field full"><button class="btn btn-primary" type="submit">＋ إنشاء حساب المراجع</button></div></form><p style="font-size:10px;color:var(--muted);line-height:1.8;margin-bottom:0">الحساب الجديد يبدأ بصلاحية مشاهدة فقط، وتكون كل فئات البيانات الحساسة مخفية افتراضياً. لا يستطيع المراجع إضافة أو تعديل أو حذف أو ترحيل أي سجل.</p></div>'+
-   '<div class="panel"><div class="panel-head"><h3>حسابات المراجعين</h3><span>'+users.length+' حساب</span></div><div class="table-wrap"><table><thead><tr><th>الحساب</th><th>الحالة</th><th>البيانات المسموح بمشاهدتها</th><th>إدارة الحساب</th></tr></thead><tbody>'+rows+'</tbody></table></div><p style="font-size:10px;color:var(--muted);line-height:1.8;margin-bottom:0">ملاحظة: الرواتب والخصومات في خيار واحد لأن قيمها محفوظة معاً في سجل كشف الراتب نفسه؛ فصلها يتطلب إعادة تصميم نموذج البيانات حتى لا تظهر بيانات الخصم عند السماح بالراتب فقط.</p></div>';
-  root.querySelector('#refreshViewerUsers')?.addEventListener('click',renderUserManagement);
-  root.querySelector('#viewerCreateForm')?.addEventListener('submit',createViewerAccount);
-  root.querySelectorAll('[data-viewer-permission]').forEach(el=>el.addEventListener('change',()=>setViewerPermission(el.dataset.userId,el.dataset.category,el.checked)));
-  root.querySelectorAll('[data-viewer-toggle]').forEach(el=>el.addEventListener('click',()=>setViewerActive(el.dataset.userId,el.dataset.active==='true')));
-  root.querySelectorAll('[data-viewer-reset]').forEach(el=>el.addEventListener('click',()=>resetViewerPassword(el.dataset.userId)));
- }catch(err){root.innerHTML='<div class="page-placeholder"><h2>تعذر تحميل إدارة المستخدمين</h2><p>'+esc(err.message)+'</p><button class="btn btn-light" onclick="renderUserManagement()">إعادة المحاولة</button></div>'}
-}
-async function createViewerAccount(e){
- e.preventDefault();if(currentProfile?.role!=='admin')return;
- const password=document.getElementById('viewerPassword').value;
- if(password!==document.getElementById('viewerPasswordConfirm').value){toast('كلمتا المرور غير متطابقتين.');return}
- const btn=e.submitter;if(btn){btn.disabled=true;btn.textContent='جارٍ إنشاء الحساب...'}
- try{
-  await callAccountGateway({action:'create_viewer',username:document.getElementById('viewerUsername').value.trim(),full_name:document.getElementById('viewerFullName').value.trim(),password});
-  toast('تم إنشاء حساب المراجع.');await renderUserManagement();
- }catch(err){toast('تعذر إنشاء الحساب: '+err.message);if(btn){btn.disabled=false;btn.textContent='＋ إنشاء حساب المراجع'}}
-}
-async function setViewerPermission(userId,category,enabled){
- try{await callAccountGateway({action:'set_permission',user_id:userId,category,enabled});toast('تم تحديث صلاحية المشاهدة.')}
- catch(err){toast('تعذر تحديث الصلاحية: '+err.message);await renderUserManagement()}
-}
-async function setViewerActive(userId,active){
- if(!confirm(active?'تأكيد إعادة تفعيل حساب المراجع؟':'تأكيد إيقاف حساب المراجع؟'))return;
- try{await callAccountGateway({action:'set_active',user_id:userId,active});toast(active?'تمت إعادة تفعيل الحساب.':'تم إيقاف الحساب.');await renderUserManagement()}
- catch(err){toast('تعذر تحديث حالة الحساب: '+err.message)}
-}
-async function resetViewerPassword(userId){
- const password=prompt('اكتب كلمة المرور الجديدة (8 أحرف على الأقل):');if(password===null)return;
- if(password.length<8||password.length>128){toast('كلمة المرور يجب أن تكون بين 8 و128 حرفاً.');return}
- const confirmPassword=prompt('أعد كتابة كلمة المرور للتأكيد:');if(confirmPassword===null)return;
- if(password!==confirmPassword){toast('كلمتا المرور غير متطابقتين.');return}
- try{await callAccountGateway({action:'reset_password',user_id:userId,password});toast('تم تغيير كلمة المرور.')}
- catch(err){toast('تعذر تغيير كلمة المرور: '+err.message)}
-}
 document.getElementById('content').addEventListener('submit',e=>{if(currentProfile?.role==='viewer'){e.preventDefault();e.stopImmediatePropagation();toast('حساب المراجع للعرض فقط.')}},true);
 
 async function initializeSupabase(){
@@ -724,24 +644,14 @@ document.getElementById('loginForm').addEventListener('submit',async e=>{
  e.preventDefault();
  clearAuthError();
  if(!supabaseClient){setAuthError('خدمة تسجيل الدخول غير جاهزة. حدّث الصفحة وحاول مرة أخرى.');return}
- const identifier=document.getElementById('loginUsername').value.trim();
+ const email=document.getElementById('loginUsername').value.trim();
  const password=document.getElementById('loginPassword').value;
  setLoginBusy(true);
  try{
-  const {data,error}=await supabaseClient.functions.invoke('account-gateway',{body:{action:'login',identifier,password}});
-  if(error){
-   let message=error.message||'فشل تسجيل الدخول.';
-   try{const body=await error.context?.json();if(body?.error)message=body.error}catch{}
-   throw new Error(message);
-  }
-  if(!data?.session?.access_token||!data?.session?.refresh_token)throw new Error('لم يتم إنشاء جلسة دخول صالحة.');
-  const {data:sessionData,error:setSessionError}=await supabaseClient.auth.setSession({
-   access_token:data.session.access_token,
-   refresh_token:data.session.refresh_token
-  });
-  if(setSessionError)throw setSessionError;
-  if(!sessionData.user)throw new Error('لم يتم إرجاع بيانات المستخدم من Supabase.');
-  await loadAndValidateProfile(sessionData.user);
+  const {data,error}=await supabaseClient.auth.signInWithPassword({email,password});
+  if(error)throw error;
+  if(!data.user)throw new Error('لم يتم إرجاع بيانات المستخدم من Supabase.');
+  await loadAndValidateProfile(data.user);
  }catch(error){
   console.error('Login failed:',error);
   setAuthError(error.message||'اسم المستخدم أو كلمة المرور غير صحيحة.');
@@ -774,7 +684,7 @@ let productUnits=[];
 let productCategories=[];
 const dbTypeToUi={finished_product:'finished',raw_material:'raw',packaging_material:'pack',semi_finished:'semi'};
 const uiTypeToDb={finished:'finished_product',raw:'raw_material',pack:'packaging_material',semi:'semi_finished'};
-async function go(page){if(!document.body.classList.contains('authenticated'))return;if(currentProfile?.role==='viewer'){try{await refreshViewerPermissions()}catch(err){currentViewerPermissions={};document.body.classList.remove('viewer-finance-enabled');console.warn('Viewer permissions refresh failed:',err)}}const root=document.getElementById('content');if(page==='users'&&currentProfile?.role!=='admin'){toast('إدارة المستخدمين متاحة لمسؤول النظام فقط.');return}if(currentProfile?.role==='viewer'&&['purchases','sales','expenses','accounts','reports'].includes(page)&&!currentViewerPermissions.financial_reports){root.innerHTML='<div class="page-placeholder"><div class="placeholder-icon">🔒</div><h2>القسم غير متاح حالياً</h2><p>مسؤول النظام لم يمنح حساب المراجع صلاحية مشاهدة البيانات المالية لهذا القسم.</p></div>';return}if(currentProfile?.role==='viewer'&&page==='employees'&&!currentViewerPermissions.employee_private_records){root.innerHTML='<div class="page-placeholder"><div class="placeholder-icon">🔒</div><h2>بيانات الموظفين مخفية حالياً</h2><p>يلزم تفعيل صلاحية ملفات وبيانات الموظفين لهذا الحساب. ويمكن التحكم بشكل مستقل في ظهور الرواتب والسلف من شاشة إدارة المستخدمين.</p></div>';return}document.querySelectorAll('[data-page]').forEach(b=>b.classList.toggle('active',b.dataset.page===page));document.getElementById('crumb').textContent=labels[page]||'لوحة التحكم';closeSidebarMenu();if(page==='dashboard'){location.hash='';renderDashboard();return}location.hash=page;if(page==='products'){renderProducts();return}if(page==='inventory'){renderInventory();return}if(page==='expenses'){renderExpenses();return}if(page==='purchases'){renderPurchases();return}if(page==='production'){renderProduction();return}if(page==='sales'){renderSales();return}if(page==='accounts'){renderAccounts();return}if(page==='reports'){renderReports();return}if(page==='employees'){renderEmployees();return}if(page==='settings'){renderSettings();return}if(page==='users'){renderUserManagement();return}if(page==='manual'){renderManual();return}root.innerHTML=`<div class="page-head"><div><h1>${labels[page]}</h1><p>إدارة ${labels[page]} ومتابعة العمليات الخاصة بالمصنع.</p></div><button class="btn btn-primary" onclick="toast('سيتم تجهيز شاشة هذا القسم في الخطوة التالية')">＋ إضافة جديد</button></div><div class="page-placeholder"><div class="placeholder-icon">${icons[page]||'▦'}</div><h2>قسم ${labels[page]}</h2><p>تم تجهيز مكان هذا القسم ضمن تصميم النظام. سنبني شاشة العمل الخاصة به ونربطها بالبيانات الفعلية تدريجياً.</p><button class="btn btn-light" onclick="go('dashboard')">العودة إلى لوحة التحكم</button><div class="mini-cards"><div class="mini-card"><b>واجهة القسم</b><span>التصميم الأساسي جاهز للتطوير</span></div><div class="mini-card"><b>العمليات</b><span>إضافة وتعديل وعرض السجلات</span></div><div class="mini-card"><b>البيانات</b><span>سيتم الربط مع قاعدة البيانات الحالية</span></div></div></div>`}
+async function go(page){if(!document.body.classList.contains('authenticated'))return;const root=document.getElementById('content');document.querySelectorAll('[data-page]').forEach(b=>b.classList.toggle('active',b.dataset.page===page));document.getElementById('crumb').textContent=labels[page]||'لوحة التحكم';closeSidebarMenu();if(page==='dashboard'){location.hash='';renderDashboard();return}location.hash=page;if(page==='products'){renderProducts();return}if(page==='inventory'){renderInventory();return}if(page==='expenses'){renderExpenses();return}if(page==='purchases'){renderPurchases();return}if(page==='production'){renderProduction();return}if(page==='sales'){renderSales();return}if(page==='accounts'){renderAccounts();return}if(page==='reports'){renderReports();return}if(page==='employees'){renderEmployees();return}if(page==='settings'){renderSettings();return}if(page==='users'){root.innerHTML='<div class="page-placeholder">إدارة الحسابات تتم من Supabase Authentication.</div>';return}if(page==='manual'){renderManual();return}root.innerHTML=`<div class="page-head"><div><h1>${labels[page]}</h1><p>إدارة ${labels[page]} ومتابعة العمليات الخاصة بالمصنع.</p></div><button class="btn btn-primary" onclick="toast('سيتم تجهيز شاشة هذا القسم في الخطوة التالية')">＋ إضافة جديد</button></div><div class="page-placeholder"><div class="placeholder-icon">${icons[page]||'▦'}</div><h2>قسم ${labels[page]}</h2><p>تم تجهيز مكان هذا القسم ضمن تصميم النظام. سنبني شاشة العمل الخاصة به ونربطها بالبيانات الفعلية تدريجياً.</p><button class="btn btn-light" onclick="go('dashboard')">العودة إلى لوحة التحكم</button><div class="mini-cards"><div class="mini-card"><b>واجهة القسم</b><span>التصميم الأساسي جاهز للتطوير</span></div><div class="mini-card"><b>العمليات</b><span>إضافة وتعديل وعرض السجلات</span></div><div class="mini-card"><b>البيانات</b><span>سيتم الربط مع قاعدة البيانات الحالية</span></div></div></div>`}
 // Suppliers module: supplier master data stored directly in Supabase.
 let suppliers=[];
 async function loadSuppliers(){
@@ -1454,7 +1364,7 @@ async function renderReports(){const root=document.getElementById('content');roo
  root.innerHTML=`<div class="page-head"><div><h1>التقارير المالية</h1><p>الأرقام مستخرجة من القيود المرحلة وحركات المخزون المسجلة.</p></div><button class="btn btn-light" onclick="renderReports()">↻ تحديث</button></div><div class="stats"><div class="stat"><div class="stat-top"><span>إجمالي الإيرادات</span><span class="stat-icon" style="background:var(--teal-soft);color:#159989">↗</span></div><strong>${revenues.toLocaleString('en-US',{maximumFractionDigits:2})}</strong><small>جنيه</small></div><div class="stat"><div class="stat-top"><span>إجمالي المصروفات</span><span class="stat-icon" style="background:var(--amber-soft);color:#c58a2c">↘</span></div><strong>${expenses.toLocaleString('en-US',{maximumFractionDigits:2})}</strong><small>جنيه</small></div><div class="stat"><div class="stat-top"><span>صافي الربح / الخسارة</span><span class="stat-icon" style="background:var(--blue-soft);color:#4779df">ج</span></div><strong>${(revenues-expenses).toLocaleString('en-US',{maximumFractionDigits:2})}</strong><small>جنيه · قبل استكمال تكاليف الإنتاج</small></div><div class="stat"><div class="stat-top"><span>النقدية والبنوك</span><span class="stat-icon" style="background:#f1edff;color:#8062c9">▣</span></div><strong>${cash.toLocaleString('en-US',{maximumFractionDigits:2})}</strong><small>جنيه</small></div></div>
  <div class="panel" style="margin-bottom:16px"><div class="panel-head"><h3>ملخص المركز المالي</h3><span>الأرصدة حسب طبيعة الحساب</span></div><div class="table-wrap"><table><thead><tr><th>البند</th><th>الرصيد (جنيه)</th></tr></thead><tbody><tr><td>الأصول</td><td>${assets.toLocaleString('en-US',{maximumFractionDigits:2})}</td></tr><tr><td>الالتزامات</td><td>${liabilities.toLocaleString('en-US',{maximumFractionDigits:2})}</td></tr><tr><td>حقوق الملكية</td><td>${equity.toLocaleString('en-US',{maximumFractionDigits:2})}</td></tr><tr><td><b>الإيرادات</b></td><td>${revenues.toLocaleString('en-US',{maximumFractionDigits:2})}</td></tr><tr><td><b>المصروفات</b></td><td>${expenses.toLocaleString('en-US',{maximumFractionDigits:2})}</td></tr></tbody></table></div></div>
  <div class="panel"><div class="panel-head"><h3>ميزان مراجعة مبسط</h3><span>الحسابات التي لها حركة أو رصيد</span></div><div class="table-wrap"><table><thead><tr><th>الكود</th><th>الحساب</th><th>مدين / دائن حسب طبيعة الحساب</th></tr></thead><tbody>${active.filter(a=>Math.abs(balance(a))>0.0001).map(a=>`<tr><td>${esc(a.account_code)}</td><td>${esc(a.account_name_ar)}</td><td>${balance(a).toLocaleString('en-US',{maximumFractionDigits:2})}</td></tr>`).join('')||'<tr><td colspan="3"><div class="empty-state">لا توجد أرصدة محاسبية مرحلة بعد.</div></td></tr>'}</tbody></table></div></div><p style="font-size:10px;color:var(--muted);margin:10px 4px">تنبيه: هذه نسخة أولية من التقارير؛ لا تعتبر القوائم المالية النهائية معتمدة قبل استكمال الرواتب، وتكلفة الإنتاج، وأرصدة الافتتاح والمراجعة المحاسبية.</p>`;
- if(currentProfile?.role==='viewer'&&!currentViewerPermissions.employee_payroll)root.insertAdjacentHTML('beforeend','<div class="demo-notice">إجمالي الرواتب غير مدرج في تقرير مراكز النشاط لأن صلاحية مشاهدة بيانات الرواتب والخصومات غير مفعّلة لهذا الحساب.</div>');
+ 
  root.insertAdjacentHTML('beforeend','<div class="panel" style="margin-top:16px"><div class="panel-head"><h3>فترة تقرير مراكز النشاط</h3><span>اترك التاريخين فارغين لعرض كل المدة</span></div><div class="form-grid"><div class="form-group"><label>من تاريخ</label><input id="branchReportStart" type="date" value="'+esc(branchReportStartDate)+'"></div><div class="form-group"><label>إلى تاريخ</label><input id="branchReportEnd" type="date" value="'+esc(branchReportEndDate)+'"></div><div class="form-group" style="align-self:end"><button class="btn btn-primary" onclick="applyBranchReportRange()">تطبيق الفترة</button></div></div></div>');
  try{
   const [br,co]=await Promise.all([
