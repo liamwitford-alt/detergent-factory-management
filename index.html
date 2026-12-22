@@ -306,6 +306,8 @@ body.viewer-mode #content .quick,
 body.viewer-mode #content [onclick*="open"],
 body.viewer-mode #content .modal-backdrop{display:none!important}
 body.viewer-mode #content button:not(.btn-light){display:none!important}
+body.viewer-mode:not(.viewer-finance-enabled) #content .dashboard-grid > .panel:first-child,
+body.viewer-mode:not(.viewer-finance-enabled) #content .dashboard-grid + .panel{display:none!important}
 
 </style>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -550,7 +552,7 @@ function setLoginBusy(busy){
  btn.style.opacity=busy?'.7':'1';
 }
 function showLogin(message=''){
- document.body.classList.remove('authenticated','viewer-mode');
+ document.body.classList.remove('authenticated','viewer-mode','viewer-finance-enabled');
  currentProfile=null;
  currentViewerPermissions={};
  if(message)setAuthError(message);
@@ -560,6 +562,7 @@ function applyProfile(profile){
  const role=profile.role==='admin'?'مسؤول النظام':profile.role==='owner'?'صاحب المصنع':'مراجع · عرض فقط';
  document.body.classList.toggle('owner-mode',profile.role==='owner');
  document.body.classList.toggle('viewer-mode',profile.role==='viewer');
+ document.body.classList.toggle('viewer-finance-enabled',profile.role==='viewer'&&currentViewerPermissions.financial_reports===true);
  const initial=name.charAt(0)||'م';
  document.getElementById('topUserName').textContent=name;
  document.getElementById('sideUserName').textContent=name;
