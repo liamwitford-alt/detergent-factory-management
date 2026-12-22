@@ -174,15 +174,20 @@ begin
         'employee_salary_agreements',
         'employee_payroll_adjustments',
         'employee_payments',
+        'employee_production',
         'payroll_details',
         'payroll_periods'
       ) then 'employee_payroll'
       when pol.tablename in (
+        'employees',
+        'employee_attendance',
         'employee_documents',
         'employee_disciplinary_records',
         'employee_leave_balances',
         'employee_leave_requests',
-        'employee_leave_transactions'
+        'employee_leave_transactions',
+        'employee_shift_assignments',
+        'employee_shifts'
       ) then 'employee_private_records'
       when pol.tablename in (
         'employee_advance_repayments',
@@ -192,15 +197,32 @@ begin
       ) then 'employee_advances'
       when pol.tablename in (
         'accounts',
+        'audit_logs',
+        'branch_transfer_settlements',
         'cash_bank_accounts',
         'cash_bank_transactions',
+        'customer_account_transactions',
+        'customer_product_prices',
         'expense_attachments',
+        'expense_categories',
         'expense_payments',
         'expenses',
         'journal_entries',
         'journal_entry_lines',
-        'transportation_costs',
-        'branch_transfer_settlements'
+        'product_price_history',
+        'purchase_invoice_items',
+        'purchase_invoices',
+        'purchase_payments',
+        'purchase_return_items',
+        'purchase_returns',
+        'sales_invoice_items',
+        'sales_invoices',
+        'sales_payments',
+        'sales_return_items',
+        'sales_returns',
+        'supplier_account_transactions',
+        'supplier_product_prices',
+        'transportation_costs'
       ) then 'financial_reports'
       else null
     end;
