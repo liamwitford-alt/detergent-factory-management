@@ -1,4 +1,5 @@
 name: Temporary viewer feature validation
+# Temporary validation only; this workflow is removed after checks pass.
 
 on:
   push:
