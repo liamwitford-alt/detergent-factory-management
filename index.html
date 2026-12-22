@@ -343,6 +343,7 @@ body.viewer-mode #content button:not(.btn-light){display:none!important}
     <button data-page="accounts"><span class="ico">▧</span>الحسابات والقيود</button>
     <button data-page="reports"><span class="ico">▥</span>التقارير المالية</button>
     <button data-page="settings"><span class="ico">⚙</span>الإعدادات</button>
+    <button class="admin-only" data-page="users"><span class="ico">♙</span>إدارة المستخدمين</button>
     <button data-page="manual"><span class="ico">📘</span>طريقة الاستعمال</button>
   </nav>
   <div class="side-bottom"><div class="user-mini"><div class="avatar" id="sideAvatar">م</div><div><b id="sideUserName">المستخدم</b><br><span id="sideUserRole">—</span></div></div>الإصدار التجريبي · واجهة أولية</div>
@@ -528,6 +529,7 @@ const SUPABASE_URL = 'https://zbxwfgkdkcuvslownrmc.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_6-9EyFrCpg1A2IQ4mLhvLw_1asHKXuR';
 let supabaseClient = null;
 let currentProfile = null;
+let currentViewerPermissions = {};
 let authEventVersion = 0;
 
 function setAuthError(message){
@@ -547,14 +549,16 @@ function setLoginBusy(busy){
  btn.style.opacity=busy?'.7':'1';
 }
 function showLogin(message=''){
- document.body.classList.remove('authenticated');
+ document.body.classList.remove('authenticated','viewer-mode');
  currentProfile=null;
+ currentViewerPermissions={};
  if(message)setAuthError(message);
 }
 function applyProfile(profile){
  const name=(profile.full_name||'مستخدم النظام').trim();
- const role=profile.role==='admin'?'مسؤول النظام':'صاحب المصنع';
+ const role=profile.role==='admin'?'مسؤول النظام':profile.role==='owner'?'صاحب المصنع':'مراجع · عرض فقط';
  document.body.classList.toggle('owner-mode',profile.role==='owner');
+ document.body.classList.toggle('viewer-mode',profile.role==='viewer');
  const initial=name.charAt(0)||'م';
  document.getElementById('topUserName').textContent=name;
  document.getElementById('sideUserName').textContent=name;
@@ -572,8 +576,15 @@ async function loadAndValidateProfile(user){
   .maybeSingle();
  if(error) throw new Error('تعذرت قراءة صلاحيات الحساب من جدول profiles: '+error.message);
  if(!profile) throw new Error('هذا الحساب ليس له ملف مستخدم في profiles. اطلب من مسؤول النظام مراجعة تسجيل الحساب.');
- if(!['admin','owner'].includes(profile.role)) throw new Error('هذا الحساب لا يمتلك دوراً مسموحاً للدخول إلى النظام.');
+ if(profile.is_active!==true) throw new Error('هذا الحساب موقوف حالياً. تواصل مع مسؤول النظام.');
+ if(!['admin','owner','viewer'].includes(profile.role)) throw new Error('هذا الحساب لا يمتلك دوراً مسموحاً للدخول إلى النظام.');
  currentProfile=profile;
+ currentViewerPermissions={};
+ if(profile.role==='viewer'){
+  const {data:permissions,error:permissionError}=await supabaseClient.from('viewer_permissions').select('category,enabled').eq('user_id',profile.id);
+  if(permissionError)throw new Error('تعذر تحميل صلاحيات المشاهدة: '+permissionError.message);
+  for(const item of permissions||[])currentViewerPermissions[item.category]=item.enabled===true;
+ }
  applyProfile(profile);
  document.body.classList.add('authenticated');
  clearAuthError();
@@ -732,6 +743,7 @@ document.getElementById('logoutBtn').addEventListener('click',async()=>{
   if(error)throw error;
   showLogin();
   document.getElementById('loginPassword').value='';
+  document.getElementById('loginUsername').value='';
   toast('تم تسجيل الخروج');
  }catch(error){toast('تعذر تسجيل الخروج: '+error.message)}
  finally{btn.disabled=false}
