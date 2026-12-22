@@ -106,16 +106,11 @@ BEGIN
      OR NOT EXISTS(SELECT 1 FROM public.warehouses WHERE id=p_destination_warehouse_id AND is_active) THEN
     RAISE EXCEPTION 'يجب اختيار مخزنين نشطين';
   END IF;
-  IF p_transfer_mode IN ('internal_sale','consignment') THEN
-    IF p_branch_id IS NULL OR NOT EXISTS(
-      SELECT 1 FROM public.company_branches WHERE id=p_branch_id AND is_active AND branch_type='retail'
-    ) THEN RAISE EXCEPTION 'اختر فرع بيع نشطاً'; END IF;
-    IF NOT EXISTS(SELECT 1 FROM public.warehouses WHERE id=p_destination_warehouse_id AND branch_id=p_branch_id) THEN
-      RAISE EXCEPTION 'مخزن الاستلام غير مرتبط بفرع البيع المختار. اربط المخزن بالفرع أولاً.';
-    END IF;
-  ELSIF p_branch_id IS NOT NULL AND NOT EXISTS(
-    SELECT 1 FROM public.company_branches WHERE id=p_branch_id AND is_active
-  ) THEN RAISE EXCEPTION 'الفرع المحدد غير نشط أو غير موجود';
+  IF p_branch_id IS NULL OR NOT EXISTS(
+    SELECT 1 FROM public.company_branches WHERE id=p_branch_id AND is_active AND branch_type='retail'
+  ) THEN RAISE EXCEPTION 'اختر فرع بيع نشطاً'; END IF;
+  IF NOT EXISTS(SELECT 1 FROM public.warehouses WHERE id=p_destination_warehouse_id AND branch_id=p_branch_id) THEN
+    RAISE EXCEPTION 'مخزن الاستلام غير مرتبط بفرع البيع المختار. اربط المخزن بالفرع أولاً.';
   END IF;
   IF p_items IS NULL OR jsonb_typeof(p_items)<>'array' OR jsonb_array_length(p_items)=0 THEN
     RAISE EXCEPTION 'أضف صنفاً واحداً على الأقل';
