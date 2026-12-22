@@ -10,7 +10,7 @@ BEGIN
     ALTER TABLE public.purchase_invoices ADD CONSTRAINT purchase_invoices_initial_payment_consistency
     CHECK (initial_payment_amount >= 0 AND (
       (initial_payment_amount=0 AND initial_payment_method IS NULL AND initial_payment_account_id IS NULL)
-      OR (initial_payment_amount>0 AND initial_payment_method IN ('cash','bank_transfer','wallet','cheque','other') AND initial_payment_account_id IS NOT NULL)
+      OR (initial_payment_amount>0 AND initial_payment_method IS NOT NULL AND initial_payment_method IN ('cash','bank_transfer','wallet','cheque','other') AND initial_payment_account_id IS NOT NULL)
     ));
   END IF;
 END $$;
