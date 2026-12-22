@@ -80,16 +80,20 @@ jobs:
           CREATE TABLE public.products (id integer primary key, name text);
           CREATE TABLE public.payroll_details (id integer primary key, net_amount numeric);
           CREATE TABLE public.employee_documents (id integer primary key, document_name text);
+          CREATE TABLE public.accounts (id integer primary key, account_name text);
           ALTER TABLE public.products ENABLE ROW LEVEL SECURITY;
           ALTER TABLE public.payroll_details ENABLE ROW LEVEL SECURITY;
           ALTER TABLE public.employee_documents ENABLE ROW LEVEL SECURITY;
+          ALTER TABLE public.accounts ENABLE ROW LEVEL SECURITY;
           CREATE POLICY factory_select_access ON public.products FOR SELECT TO authenticated USING (has_factory_access());
           CREATE POLICY factory_admin_all ON public.products FOR ALL TO authenticated USING (has_factory_admin_access()) WITH CHECK (has_factory_admin_access());
           CREATE POLICY factory_select_access ON public.payroll_details FOR SELECT TO authenticated USING (has_factory_access());
           CREATE POLICY factory_admin_all ON public.payroll_details FOR ALL TO authenticated USING (has_factory_admin_access()) WITH CHECK (has_factory_admin_access());
           CREATE POLICY factory_select_access ON public.employee_documents FOR SELECT TO authenticated USING (has_factory_access());
           CREATE POLICY factory_admin_all ON public.employee_documents FOR ALL TO authenticated USING (has_factory_admin_access()) WITH CHECK (has_factory_admin_access());
-          GRANT SELECT, INSERT, UPDATE, DELETE ON public.products, public.payroll_details, public.employee_documents TO authenticated;
+          CREATE POLICY factory_select_access ON public.accounts FOR SELECT TO authenticated USING (has_factory_access());
+          CREATE POLICY factory_admin_all ON public.accounts FOR ALL TO authenticated USING (has_factory_admin_access()) WITH CHECK (has_factory_admin_access());
+          GRANT SELECT, INSERT, UPDATE, DELETE ON public.products, public.payroll_details, public.employee_documents, public.accounts TO authenticated;
           INSERT INTO auth.users(id,email) VALUES
             ('00000000-0000-0000-0000-000000000001','admin@example.test'),
             ('00000000-0000-0000-0000-000000000002','owner@example.test'),
@@ -101,6 +105,7 @@ jobs:
           INSERT INTO public.products VALUES (1,'Product');
           INSERT INTO public.payroll_details VALUES (1,1000);
           INSERT INTO public.employee_documents VALUES (1,'Private document');
+          INSERT INTO public.accounts VALUES (1,'Cash');
           SQL
       - name: Apply migration to isolated PostgreSQL
         env:
@@ -120,14 +125,16 @@ jobs:
           SET ROLE authenticated;
           SELECT set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000003',false);
           DO $$
-          DECLARE product_count integer; payroll_count integer; private_count integer;
+          DECLARE product_count integer; payroll_count integer; private_count integer; financial_count integer;
           BEGIN
             SELECT count(*) INTO product_count FROM public.products;
             SELECT count(*) INTO payroll_count FROM public.payroll_details;
             SELECT count(*) INTO private_count FROM public.employee_documents;
+            SELECT count(*) INTO financial_count FROM public.accounts;
             IF product_count <> 1 THEN RAISE EXCEPTION 'Viewer should read operational products'; END IF;
             IF payroll_count <> 0 THEN RAISE EXCEPTION 'Viewer should not read payroll by default'; END IF;
             IF private_count <> 0 THEN RAISE EXCEPTION 'Viewer should not read private employee records by default'; END IF;
+            IF financial_count <> 0 THEN RAISE EXCEPTION 'Viewer should not read financial reports by default'; END IF;
           END $$;
           RESET ROLE;
           UPDATE public.viewer_permissions SET enabled=true
@@ -140,6 +147,54 @@ jobs:
             SELECT count(*) INTO payroll_count FROM public.payroll_details;
             IF payroll_count <> 1 THEN RAISE EXCEPTION 'Enabled payroll permission should reveal payroll rows'; END IF;
           END $$;
+          RESET ROLE;
+          UPDATE public.viewer_permissions SET enabled=true
+            WHERE user_id='00000000-0000-0000-0000-000000000003' AND category='employee_private_records';
+          SET ROLE authenticated;
+          SELECT set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000003',false);
+          DO $
+          DECLARE private_count integer;
+          BEGIN
+            SELECT count(*) INTO private_count FROM public.employee_documents;
+            IF private_count <> 1 THEN RAISE EXCEPTION 'Enabled private-record permission should reveal private records'; END IF;
+          END $;
+          RESET ROLE;
+          UPDATE public.viewer_permissions SET enabled=true
+            WHERE user_id='00000000-0000-0000-0000-000000000003' AND category='financial_reports';
+          SET ROLE authenticated;
+          SELECT set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000003',false);
+          DO $
+          DECLARE financial_count integer;
+          BEGIN
+            SELECT count(*) INTO financial_count FROM public.accounts;
+            IF financial_count <> 1 THEN RAISE EXCEPTION 'Enabled financial-report permission should reveal financial rows'; END IF;
+          END $;
+          RESET ROLE;
+          SET ROLE authenticated;
+          SELECT set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000001',false);
+          DO $
+          DECLARE payroll_count integer; private_count integer; financial_count integer;
+          BEGIN
+            SELECT count(*) INTO payroll_count FROM public.payroll_details;
+            SELECT count(*) INTO private_count FROM public.employee_documents;
+            SELECT count(*) INTO financial_count FROM public.accounts;
+            IF payroll_count <> 1 OR private_count <> 1 OR financial_count <> 1 THEN
+              RAISE EXCEPTION 'Admin must retain full read access regardless of viewer toggles';
+            END IF;
+          END $;
+          RESET ROLE;
+          SET ROLE authenticated;
+          SELECT set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000002',false);
+          DO $
+          DECLARE payroll_count integer; private_count integer; financial_count integer;
+          BEGIN
+            SELECT count(*) INTO payroll_count FROM public.payroll_details;
+            SELECT count(*) INTO private_count FROM public.employee_documents;
+            SELECT count(*) INTO financial_count FROM public.accounts;
+            IF payroll_count <> 1 OR private_count <> 1 OR financial_count <> 1 THEN
+              RAISE EXCEPTION 'Owner must retain full read access regardless of viewer toggles';
+            END IF;
+          END $;
           RESET ROLE;
           UPDATE public.profiles SET is_active=false WHERE id='00000000-0000-0000-0000-000000000003';
           SET ROLE authenticated;
