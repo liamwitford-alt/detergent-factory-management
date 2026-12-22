@@ -152,27 +152,27 @@ jobs:
             WHERE user_id='00000000-0000-0000-0000-000000000003' AND category='employee_private_records';
           SET ROLE authenticated;
           SELECT set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000003',false);
-          DO $
+          DO $$
           DECLARE private_count integer;
           BEGIN
             SELECT count(*) INTO private_count FROM public.employee_documents;
             IF private_count <> 1 THEN RAISE EXCEPTION 'Enabled private-record permission should reveal private records'; END IF;
-          END $;
+          END $$;
           RESET ROLE;
           UPDATE public.viewer_permissions SET enabled=true
             WHERE user_id='00000000-0000-0000-0000-000000000003' AND category='financial_reports';
           SET ROLE authenticated;
           SELECT set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000003',false);
-          DO $
+          DO $$
           DECLARE financial_count integer;
           BEGIN
             SELECT count(*) INTO financial_count FROM public.accounts;
             IF financial_count <> 1 THEN RAISE EXCEPTION 'Enabled financial-report permission should reveal financial rows'; END IF;
-          END $;
+          END $$;
           RESET ROLE;
           SET ROLE authenticated;
           SELECT set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000001',false);
-          DO $
+          DO $$
           DECLARE payroll_count integer; private_count integer; financial_count integer;
           BEGIN
             SELECT count(*) INTO payroll_count FROM public.payroll_details;
@@ -181,11 +181,11 @@ jobs:
             IF payroll_count <> 1 OR private_count <> 1 OR financial_count <> 1 THEN
               RAISE EXCEPTION 'Admin must retain full read access regardless of viewer toggles';
             END IF;
-          END $;
+          END $$;
           RESET ROLE;
           SET ROLE authenticated;
           SELECT set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000002',false);
-          DO $
+          DO $$
           DECLARE payroll_count integer; private_count integer; financial_count integer;
           BEGIN
             SELECT count(*) INTO payroll_count FROM public.payroll_details;
@@ -194,7 +194,7 @@ jobs:
             IF payroll_count <> 1 OR private_count <> 1 OR financial_count <> 1 THEN
               RAISE EXCEPTION 'Owner must retain full read access regardless of viewer toggles';
             END IF;
-          END $;
+          END $$;
           RESET ROLE;
           UPDATE public.profiles SET is_active=false WHERE id='00000000-0000-0000-0000-000000000003';
           SET ROLE authenticated;
