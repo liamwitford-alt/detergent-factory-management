@@ -30,6 +30,8 @@
 .logout-btn:hover{border-color:var(--red);color:#c44f4f}
 .demo-notice{background:#fff5e5;border:1px solid #f3dfb9;color:#8c641e;border-radius:10px;padding:11px 14px;margin:0 0 16px;font-size:11px;line-height:1.8}
 body.owner-mode .admin-only{display:none!important}
+body.viewer-mode .admin-only,body.viewer-mode .owner-only{display:none!important}
+body.viewer-mode .content::before{content:'حساب المراجع: وضع عرض فقط. يمكنك استعراض البيانات والتقارير، ولا يمكنك إضافة أو تعديل أو حذف أو ترحيل أي عملية.';display:block;background:#fff5e5;border:1px solid #f0ddb8;color:#8a641e;border-radius:10px;padding:10px 13px;margin:0 0 14px;font-size:11px;line-height:1.8}
 body.owner-mode .content::before{content:'حساب صاحب المصنع: يمكنك إدخال الخامات والوصفات والإنتاج والعملاء والموردين والمخازن وتجهيز مسودات البيع والشراء. الترحيل المحاسبي والإعدادات الرئيسية مسؤولية مسؤول النظام.';display:block;background:#eef6ff;border:1px solid #d7e7fa;color:#365d82;border-radius:10px;padding:10px 13px;margin:0 0 14px;font-size:11px;line-height:1.8}
 body:not(.authenticated) .app{display:none}
 body.authenticated #loginScreen{display:none}
@@ -542,14 +544,15 @@ function showLogin(message=''){
 }
 function applyProfile(profile){
  const name=(profile.full_name||'مستخدم النظام').trim();
- const role=profile.role==='admin'?'مسؤول النظام':'صاحب المصنع';
+ const role=profile.role==='admin'?'مسؤول النظام':profile.role==='owner'?'صاحب المصنع':'مراجع - عرض فقط';
  document.body.classList.toggle('owner-mode',profile.role==='owner');
+ document.body.classList.toggle('viewer-mode',profile.role==='viewer');
  const initial=name.charAt(0)||'م';
  document.getElementById('topUserName').textContent=name;
  document.getElementById('sideUserName').textContent=name;
  document.getElementById('topUserRole').textContent=role;
  document.getElementById('sideUserRole').textContent=role;
- document.getElementById('topUserRole').title=profile.role==='owner'?'إدخال بيانات التشغيل والوصفات والإنتاج وتجهيز مسودات الفواتير؛ الترحيل المحاسبي لمسؤول النظام.':'صلاحيات مسؤول النظام';
+ document.getElementById('topUserRole').title=profile.role==='owner'?'إدخال بيانات التشغيل والوصفات والإنتاج وتجهيز مسودات الفواتير؛ الترحيل المحاسبي لمسؤول النظام.':profile.role==='viewer'?'عرض البيانات والتقارير فقط؛ لا يُسمح بالإضافة أو التعديل أو الحذف أو الترحيل.':'صلاحيات مسؤول النظام';
  document.getElementById('topAvatar').textContent=initial;
  document.getElementById('sideAvatar').textContent=initial;
 }
@@ -561,7 +564,7 @@ async function loadAndValidateProfile(user){
   .maybeSingle();
  if(error) throw new Error('تعذرت قراءة صلاحيات الحساب من جدول profiles: '+error.message);
  if(!profile) throw new Error('هذا الحساب ليس له ملف مستخدم في profiles. اطلب من مسؤول النظام مراجعة تسجيل الحساب.');
- if(!['admin','owner'].includes(profile.role)) throw new Error('هذا الحساب لا يمتلك دوراً مسموحاً للدخول إلى النظام.');
+ if(!['admin','owner','viewer'].includes(profile.role)) throw new Error('هذا الحساب لا يمتلك دوراً مسموحاً للدخول إلى النظام.');
  currentProfile=profile;
  applyProfile(profile);
  document.body.classList.add('authenticated');
@@ -1550,7 +1553,7 @@ document.getElementById('menuToggle').addEventListener('click',()=>setSidebarMen
 document.getElementById('mobileMenuFab').addEventListener('click',()=>setSidebarMenuOpen(true));
 document.getElementById('mobileMenuBackdrop').addEventListener('click',closeSidebarMenu);
 document.addEventListener('keydown',e=>{if(e.key==='Escape')closeSidebarMenu()});
-let toastTimer;function toast(msg){const t=document.getElementById('toast');t.textContent=msg;t.classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.classList.remove('show'),2600)}
+let toastTimer;function toast(msg){if(currentProfile?.role==='viewer'&&/row.level security|permission denied|not authorized|unauthorized|غير مصرح|صلاحية|policy/i.test(String(msg)))msg='حساب المراجع للعرض فقط؛ لا يمكنك إضافة البيانات أو تعديلها أو حذفها أو ترحيلها.';const t=document.getElementById('toast');t.textContent=msg;t.classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.classList.remove('show'),3200)}
 
 initializeSupabase();
 </script>
