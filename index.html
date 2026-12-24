@@ -1123,7 +1123,7 @@ const auditQty=(p,w,u)=>auditBalances.filter(x=>x.product_id===p&&x.warehouse_id
 async function loadInventoryAuditData(){
  const rs=await Promise.all([
   supabaseClient.from('products').select('id,name_ar,sku,product_type,base_unit_id,base_unit,is_active').eq('is_active',true).order('name_ar'),
-  supabaseClient.from('warehouses').select('id,name_ar,is_active').eq('is_active',true).order('name_ar'),
+  supabaseClient.from('warehouses').select('id,name_ar,warehouse_code,is_active').eq('is_active',true).order('name_ar'),
   supabaseClient.from('units').select('id,name_ar,abbreviation,is_active').eq('is_active',true).order('name_ar'),
   supabaseClient.from('stock_balances').select('id,product_id,warehouse_id,unit_id,quantity,products(name_ar,sku,product_type),warehouses(name_ar),units(name_ar,abbreviation)'),
   supabaseClient.from('stock_minimum_levels').select('id,product_id,warehouse_id,unit_id,minimum_quantity,products(name_ar,sku,product_type),warehouses(name_ar),units(name_ar,abbreviation)').order('updated_at',{ascending:false}),
@@ -1210,7 +1210,8 @@ async function renderFactoryOperationsReport(){
   auditWarehouses.filter(w=>defaults.includes(w.warehouse_code)).forEach(w=>addRelevant(p.id,w.id));
  });
  auditBalances.filter(x=>Number(x.quantity||0)!==0).forEach(x=>addRelevant(x.product_id,x.warehouse_id));
- auditOrderMaterials.forEach(x=>addRelevant(x.product_id,x.warehouse_id));
+ const activeOrderIds=new Set(auditProductionOrders.map(o=>o.id));
+ auditOrderMaterials.filter(x=>activeOrderIds.has(x.production_order_id)).forEach(x=>addRelevant(x.product_id,x.warehouse_id));
  auditLimits.forEach(x=>addRelevant(x.product_id,x.warehouse_id));
  const missingLimits=[];
  auditProducts.forEach(p=>auditWarehouses.forEach(w=>{
