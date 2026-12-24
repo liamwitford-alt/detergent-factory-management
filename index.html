@@ -1214,7 +1214,7 @@ async function renderInventoryAudit(){
  ]);
 }
 
-async function renderFactoryOperationsReport()
+async function renderFactoryOperationsReport(){
  const root=document.getElementById('content');
  root.innerHTML='<div class="page-head"><div><h1>التقرير التشغيلي الشامل</h1><p>ملخص المخزون والنواقص والإنتاج ومحاضر الجرد.</p></div></div><div class="panel"><div class="empty-state">جارٍ تحميل البيانات...</div></div>';
  try{await loadInventoryAuditData()}catch(e){root.innerHTML='<div class="page-placeholder"><h2>تعذر إعداد التقرير</h2><p>'+esc(e.message)+'</p><button class="btn btn-light" onclick="renderFactoryOperationsReport()">إعادة المحاولة</button></div>';return}
@@ -1543,7 +1543,7 @@ async function renderSales(){
   {label:'مرتجعات المبيعات',heading:'مرتجعات المبيعات',id:'sales-returns'}
  ]);
 }
-async function renderSalesReturnsPanel()
+async function renderSalesReturnsPanel(){
  const root=document.getElementById('content');const {data,error}=await supabaseClient.from('sales_returns').select('id,return_number,sales_invoice_id,customer_id,return_date,status,return_reason').order('return_date',{ascending:false}).limit(100);
  if(error){console.warn('Sales returns load:',error.message);return}const rows=data||[];
  const html=`<div class="panel" style="margin-top:16px"><div class="panel-head"><h3>مرتجعات المبيعات</h3><span>${rows.length} مرتجع</span></div><div class="table-wrap"><table><thead><tr><th>رقم المرتجع</th><th>فاتورة البيع</th><th>العميل</th><th>التاريخ</th><th>السبب</th><th>الحالة</th><th>الإجراء</th></tr></thead><tbody>${rows.length?rows.map(r=>{const inv=salesInvoices.find(x=>x.id===r.sales_invoice_id);return `<tr><td><b>#${r.return_number}</b></td><td>#${inv?.invoice_number||'—'}</td><td>${esc(salesCustomers.find(c=>c.id===r.customer_id)?.name_ar||'بيع نقدي')}</td><td>${esc(r.return_date||'—')}</td><td>${esc(r.return_reason||'—')}</td><td><span class="status ${r.status==='posted'?'paid':'pending'}">${r.status==='posted'?'مرحّل':r.status==='draft'?'مسودة':esc(r.status)}</span></td><td>${r.status==='draft'&&currentProfile?.role==='admin'?`<button class="tiny-btn" onclick="postSalesReturn('${r.id}')">ترحيل المرتجع</button>`:'—'}</td></tr>`}).join(''):`<tr><td colspan="7"><div class="empty-state">لا توجد مرتجعات مبيعات مسجلة.</div></td></tr>`}</tbody></table></div></div>`;
