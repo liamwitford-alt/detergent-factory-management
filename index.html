@@ -1115,7 +1115,7 @@ async function submitStockMovement(e){e.preventDefault();const btn=e.submitter;i
 
 
 /* Inventory audit: minimum stock alerts and physical stock counts. */
-let auditProducts=[],auditWarehouses=[],auditUnits=[],auditBalances=[],auditLimits=[],auditCounts=[];
+let auditProducts=[],auditWarehouses=[],auditUnits=[],auditBalances=[],auditLimits=[],auditCounts=[],auditBoms=[],auditBomComponents=[],auditProductionOrders=[];
 const auditCanWrite=()=>['admin','owner'].includes(currentProfile?.role);
 const auditNum=v=>Number(v||0).toLocaleString('en-US',{maximumFractionDigits:4});
 const auditType=v=>({raw_material:'خامة',packaging_material:'تعبئة وتغليف',finished_product:'منتج تام',semi_finished:'نصف مصنع'}[v]||v||'—');
@@ -1127,10 +1127,13 @@ async function loadInventoryAuditData(){
   supabaseClient.from('units').select('id,name_ar,abbreviation,is_active').eq('is_active',true).order('name_ar'),
   supabaseClient.from('stock_balances').select('id,product_id,warehouse_id,unit_id,quantity,products(name_ar,sku,product_type),warehouses(name_ar),units(name_ar,abbreviation)'),
   supabaseClient.from('stock_minimum_levels').select('id,product_id,warehouse_id,unit_id,minimum_quantity,products(name_ar,sku,product_type),warehouses(name_ar),units(name_ar,abbreviation)').order('updated_at',{ascending:false}),
-  supabaseClient.from('inventory_counts').select('id,count_number,warehouse_id,count_date,status,notes,created_at,warehouses(name_ar)').order('created_at',{ascending:false}).limit(100)
+  supabaseClient.from('inventory_counts').select('id,count_number,warehouse_id,count_date,status,notes,created_at,warehouses(name_ar)').order('created_at',{ascending:false}).limit(100),
+  supabaseClient.from('boms').select('id,product_id,output_quantity,status'),
+  supabaseClient.from('bom_components').select('id,bom_id,component_product_id,quantity,unit_id,waste_percentage,line_number'),
+  supabaseClient.from('production_orders').select('id,order_number,product_id,bom_id,raw_material_warehouse_id,planned_quantity,status').in('status',['draft','approved','in_progress']).order('created_at',{ascending:false}).limit(200)
  ]);
  for(const r of rs)if(r.error)throw r.error;
- auditProducts=rs[0].data||[];auditWarehouses=rs[1].data||[];auditUnits=rs[2].data||[];auditBalances=rs[3].data||[];auditLimits=rs[4].data||[];auditCounts=rs[5].data||[];
+ auditProducts=rs[0].data||[];auditWarehouses=rs[1].data||[];auditUnits=rs[2].data||[];auditBalances=rs[3].data||[];auditLimits=rs[4].data||[];auditCounts=rs[5].data||[];auditBoms=rs[6].data||[];auditBomComponents=rs[7].data||[];auditProductionOrders=rs[8].data||[];
 }
 async function renderInventoryAudit(){
  const root=document.getElementById('content');
@@ -1139,6 +1142,37 @@ async function renderInventoryAudit(){
  const low=auditLimits.map(x=>({x:x,current:auditQty(x.product_id,x.warehouse_id,x.unit_id)})).filter(z=>Number(z.x.minimum_quantity)>0&&z.current<Number(z.x.minimum_quantity));
  const writable=auditCanWrite();
  const lowRows=low.map(z=>'<tr><td><b>'+esc(z.x.products?.name_ar||'—')+'</b></td><td>'+auditType(z.x.products?.product_type)+'</td><td>'+esc(z.x.warehouses?.name_ar||'—')+'</td><td class="stock-low">'+auditNum(z.current)+' '+esc(z.x.units?.abbreviation||'')+'</td><td>'+auditNum(z.x.minimum_quantity)+'</td><td><b>'+auditNum(Number(z.x.minimum_quantity)-z.current)+'</b></td></tr>').join('');
+ // Calculate supply needs from safety levels plus confirmed production orders.
+ // Draft production orders are shown separately as planning demand and do not inflate the buy recommendation until approved.
+ const needMap=new Map();
+ const needKey=(p,w,u)=>[p,w,u].join('|');
+ const ensureNeed=(p,w,u)=>{const key=needKey(p,w,u);if(!needMap.has(key))needMap.set(key,{product_id:p,warehouse_id:w,unit_id:u,confirmed:0,planned:0,minimum:0});return needMap.get(key)};
+ auditLimits.forEach(x=>{ensureNeed(x.product_id,x.warehouse_id,x.unit_id).minimum=Math.max(0,Number(x.minimum_quantity||0))});
+ const bomMap=new Map(auditBoms.map(b=>[b.id,b]));
+ const componentsByBom=new Map();
+ auditBomComponents.forEach(c=>{if(!componentsByBom.has(c.bom_id))componentsByBom.set(c.bom_id,[]);componentsByBom.get(c.bom_id).push(c)});
+ auditProductionOrders.forEach(o=>{
+  const bom=bomMap.get(o.bom_id),output=Number(bom?.output_quantity||0),planned=Number(o.planned_quantity||0),wh=o.raw_material_warehouse_id;
+  if(!bom||!(output>0)||!(planned>0)||!wh)return;
+  (componentsByBom.get(o.bom_id)||[]).forEach(c=>{
+   const p=auditProducts.find(x=>x.id===c.component_product_id);
+   if(!p||!['raw_material','packaging_material','semi_finished'].includes(p.product_type))return;
+   const qty=planned/output*Number(c.quantity||0)*(1+Number(c.waste_percentage||0)/100);
+   if(!Number.isFinite(qty)||qty<=0)return;
+   const n=ensureNeed(c.component_product_id,wh,c.unit_id);
+   if(o.status==='draft')n.planned+=qty;else n.confirmed+=qty;
+  });
+ });
+ const procurementNeeds=[...needMap.values()].map(n=>{
+  const product=auditProducts.find(p=>p.id===n.product_id),warehouse=auditWarehouses.find(w=>w.id===n.warehouse_id),unit=auditUnits.find(u=>u.id===n.unit_id);
+  const current=auditQty(n.product_id,n.warehouse_id,n.unit_id);
+  const suggested=Math.max(0,n.minimum+n.confirmed-current);
+  return {...n,product,warehouse,unit,current,suggested,plannedGap:Math.max(0,n.planned-current)};
+ }).filter(n=>n.product&&n.warehouse&&n.unit&&(n.minimum>0||n.confirmed>0||n.planned>0))
+ .sort((a,b)=>b.suggested-a.suggested||a.product.name_ar.localeCompare(b.product.name_ar,'ar'));
+ const confirmedOrders=auditProductionOrders.filter(o=>['approved','in_progress'].includes(o.status)).length;
+ const draftOrders=auditProductionOrders.filter(o=>o.status==='draft').length;
+ const procurementRows=procurementNeeds.map(n=>'<tr><td><b>'+esc(n.product.name_ar)+'</b><small class="product-sub">'+auditType(n.product.product_type)+'</small></td><td>'+esc(n.warehouse.name_ar)+'</td><td>'+esc(n.unit.abbreviation||n.unit.name_ar)+'</td><td>'+auditNum(n.current)+'</td><td>'+auditNum(n.minimum)+'</td><td>'+auditNum(n.confirmed)+'</td><td>'+auditNum(n.planned)+'</td><td><b class="'+(n.suggested>0?'stock-low':'')+'">'+auditNum(n.suggested)+'</b></td></tr>').join('');
  const limitRows=auditLimits.map(x=>'<tr><td>'+esc(x.products?.name_ar||'—')+'</td><td>'+esc(x.warehouses?.name_ar||'—')+'</td><td>'+esc(x.units?.abbreviation||x.units?.name_ar||'—')+'</td><td>'+auditNum(x.minimum_quantity)+'</td><td>'+auditNum(auditQty(x.product_id,x.warehouse_id,x.unit_id))+'</td><td>'+(writable?'<button class="tiny-btn" onclick="editStockMinimumLevel(&quot;'+x.id+'&quot;)">تعديل</button> <button class="tiny-btn" onclick="deleteStockMinimumLevel(&quot;'+x.id+'&quot;)">حذف</button>':'—')+'</td></tr>').join('');
  const countRows=auditCounts.map(x=>'<tr><td><b>#'+x.count_number+'</b></td><td>'+esc(x.warehouses?.name_ar||'—')+'</td><td>'+esc(x.count_date)+'</td><td><span class="status '+(x.status==='posted'?'paid':'pending')+'">'+(x.status==='posted'?'مرحّل':'مسودة')+'</span></td><td><button class="tiny-btn" onclick="openInventoryCount(&quot;'+x.id+'&quot;)">'+(x.status==='posted'?'عرض التقرير':'استكمال العدّ')+'</button></td></tr>').join('');
  root.innerHTML=
@@ -1152,6 +1186,15 @@ async function renderInventoryAudit(){
  (writable?'<form class="form-grid" onsubmit="createInventoryCount(event)"><div class="field"><label>المخزن *</label><select id="countWarehouse" required><option value="">اختر المخزن</option>'+auditWarehouses.map(w=>'<option value="'+w.id+'">'+esc(w.name_ar)+'</option>').join('')+'</select></div><div class="field"><label>تاريخ الجرد *</label><input id="countDate" type="date" value="'+todayISO()+'" required></div><div class="field full"><label>ملاحظات</label><input id="countNotes" maxlength="500" placeholder="مثال: جرد نهاية الشهر"></div><div class="field full"><button class="btn btn-primary" type="submit">＋ إنشاء محضر جرد</button></div></form>':'<div class="empty-state">حساب المراجع للعرض فقط؛ يمكنه الاطلاع على محاضر الجرد.</div>')+
  '<div class="table-wrap" style="margin-top:14px"><table><thead><tr><th>رقم المحضر</th><th>المخزن</th><th>التاريخ</th><th>الحالة</th><th>إجراء</th></tr></thead><tbody>'+(countRows||'<tr><td colspan="5"><div class="empty-state">لا توجد محاضر جرد بعد.</div></td></tr>')+'</tbody></table></div></div>'+
  '<div class="panel"><div class="panel-head"><h3>الفرق بين النقص والجرد الفعلي</h3></div><p style="font-size:12px;line-height:2;color:var(--muted)"><b>النقص عن حد الأمان:</b> تنبيه لشراء أو توفير الصنف ولا يغيّر الرصيد. <b>عجز أو زيادة الجرد:</b> فرق بين الرصيد الدفتري والكمية المعدودة فعلياً. لا يؤثر على المخزون إلا بعد اعتماد المحضر. إذا تغير الرصيد بعد فتح المحضر يمنع النظام اعتماده حتى لا يسجل فرقاً خاطئاً.</p></div>';
+ root.innerHTML+='<div class="panel" style="margin-bottom:16px"><div class="panel-head"><div><h3>احتياجات الشراء المرتبطة بالإنتاج</h3><span>اقتراح كميات التوريد حسب حد الأمان وأوامر الإنتاج</span></div><button class="btn btn-light" onclick="printProcurementNeeds()">طباعة / حفظ PDF</button></div><div class="stats" style="grid-template-columns:repeat(auto-fit,minmax(130px,1fr));margin:12px 0"><div class="stat"><small>أوامر إنتاج معتمدة أو جارية</small><strong>'+confirmedOrders+'</strong></div><div class="stat"><small>أوامر إنتاج مسودة</small><strong>'+draftOrders+'</strong></div><div class="stat"><small>أصناف تحتاج توفير</small><strong>'+procurementNeeds.filter(n=>n.suggested>0).length+'</strong></div></div><div class="table-wrap"><table><thead><tr><th>الصنف</th><th>مخزن الصرف</th><th>الوحدة</th><th>المتاح حالياً</th><th>حد الأمان</th><th>احتياج الإنتاج المعتمد</th><th>احتياج أوامر المسودة</th><th>كمية التوفير المقترحة</th></tr></thead><tbody>'+(procurementRows||'<tr><td colspan="8"><div class="empty-state">لا توجد احتياجات شراء محسوبة حالياً. أضف حدود أمان أو أوامر إنتاج بوصفة تصنيع.</div></td></tr>')+'</tbody></table></div><p style="font-size:11px;line-height:1.9;color:var(--muted)">طريقة الحساب: كمية التوفير المقترحة = حد الأمان + احتياج أوامر الإنتاج المعتمدة/الجارية − الرصيد المتاح، ولا تقل عن صفر. احتياج أوامر المسودة ظاهر للتخطيط فقط ولا يدخل في كمية الشراء المقترحة حتى اعتماد أمر الإنتاج. تُحتسب نسب الهالك المسجلة في الوصفة. هذه قائمة توصية وليست فاتورة شراء ولا تنشئ أي حركة مخزنية.</p></div>';
+}
+function printProcurementNeeds(){
+ const rows=[...document.querySelectorAll('#content .panel table tbody tr')].find(tr=>tr.closest('.panel')?.querySelector('h3')?.textContent.includes('احتياجات الشراء'));
+ const panel=rows?.closest('.panel');if(!panel){toast('لا توجد قائمة احتياجات جاهزة للطباعة.');return}
+ const w=window.open('','_blank');if(!w){toast('اسمح بفتح نافذة منبثقة لعرض التقرير.');return}
+ const title='تقرير احتياجات الشراء والإنتاج';
+ const html='<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>'+title+'</title><style>body{font-family:Tahoma,Arial,sans-serif;color:#172235;margin:28px}h1{font-size:22px}p{line-height:1.9;color:#555;font-size:12px}table{width:100%;border-collapse:collapse;margin-top:18px;font-size:12px}th,td{border:1px solid #ccc;padding:8px;text-align:right}th{background:#f1f3f5}@media print{body{margin:12mm}}</style></head><body><h1>'+title+'</h1><p>تاريخ التقرير: '+new Date().toLocaleDateString('ar-EG')+'</p>'+panel.querySelector('.table-wrap').innerHTML+'<p>الكمية المقترحة تعتمد على حد الأمان واحتياج أوامر الإنتاج المعتمدة أو الجارية فقط. أوامر الإنتاج المسودة معروضة للتخطيط ولا تدخل في توصية الشراء. التقرير لا ينشئ فاتورة شراء ولا يغير المخزون.</p><script>window.onload=()=>window.print()<\/script></body></html>';
+ w.document.open();w.document.write(html);w.document.close();
 }
 function syncAuditProductUnit(){const p=auditProducts.find(x=>x.id===document.getElementById('auditProduct')?.value);const u=document.getElementById('auditUnit');if(p?.base_unit_id&&u&&[...u.options].some(x=>x.value===p.base_unit_id))u.value=p.base_unit_id}
 async function saveStockMinimumLevel(e){e.preventDefault();if(!auditCanWrite())return;const btn=e.submitter;if(btn){btn.disabled=true;btn.textContent='جارٍ الحفظ...'}try{const product_id=document.getElementById('auditProduct').value,warehouse_id=document.getElementById('auditWarehouse').value,unit_id=document.getElementById('auditUnit').value,minimum_quantity=Number(document.getElementById('auditMinimum').value);if(!product_id||!warehouse_id||!unit_id||!Number.isFinite(minimum_quantity)||minimum_quantity<0)throw new Error('راجع الصنف والمخزن والوحدة والحد الأدنى.');const {error}=await supabaseClient.from('stock_minimum_levels').upsert({product_id,warehouse_id,unit_id,minimum_quantity,created_by:currentProfile?.id||null,updated_at:new Date().toISOString()},{onConflict:'product_id,warehouse_id,unit_id'});if(error)throw error;toast('تم حفظ حد الأمان');await renderInventoryAudit()}catch(err){toast('تعذر حفظ حد الأمان: '+err.message);if(btn){btn.disabled=false;btn.textContent='حفظ حد الأمان'}}}
