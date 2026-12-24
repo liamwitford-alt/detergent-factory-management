@@ -1195,8 +1195,28 @@ async function renderFactoryOperationsReport(){
  root.innerHTML='<div class="page-head"><div><h1>التقرير التشغيلي الشامل</h1><p>ملخص المخزون والنواقص والإنتاج ومحاضر الجرد.</p></div></div><div class="panel"><div class="empty-state">جارٍ تحميل البيانات...</div></div>';
  try{await loadInventoryAuditData()}catch(e){root.innerHTML='<div class="page-placeholder"><h2>تعذر إعداد التقرير</h2><p>'+esc(e.message)+'</p><button class="btn btn-light" onclick="renderFactoryOperationsReport()">إعادة المحاولة</button></div>';return}
  const low=auditLimits.map(x=>({x,current:auditQty(x.product_id,x.warehouse_id,x.unit_id)})).filter(z=>Number(z.x.minimum_quantity)>0&&z.current<Number(z.x.minimum_quantity));
+ // Report missing safety limits only for warehouses relevant to each product:
+ // default warehouse by product class, plus any warehouse already used by stock, production, or an existing limit.
+ const relevantPairs=new Set();
+ const pairKey=(p,w)=>p+'|'+w;
+ const addRelevant=(p,w)=>{if(p&&w)relevantPairs.add(pairKey(p,w))};
+ auditProducts.forEach(p=>{
+  const defaults={
+   raw_material:['WH-F RM'],
+   packaging_material:['WH-F-PK'],
+   finished_product:['WH-F-FG','WH-B-FG'],
+   semi_finished:[]
+  }[p.product_type]||[];
+  auditWarehouses.filter(w=>defaults.includes(w.warehouse_code)).forEach(w=>addRelevant(p.id,w.id));
+ });
+ auditBalances.filter(x=>Number(x.quantity||0)!==0).forEach(x=>addRelevant(x.product_id,x.warehouse_id));
+ auditOrderMaterials.forEach(x=>addRelevant(x.product_id,x.warehouse_id));
+ auditLimits.forEach(x=>addRelevant(x.product_id,x.warehouse_id));
  const missingLimits=[];
- auditProducts.forEach(p=>auditWarehouses.forEach(w=>{if(!auditLimits.some(x=>x.product_id===p.id&&x.warehouse_id===w.id))missingLimits.push({product:p,warehouse:w})}));
+ auditProducts.forEach(p=>auditWarehouses.forEach(w=>{
+  if(relevantPairs.has(pairKey(p.id,w.id))&&!auditLimits.some(x=>x.product_id===p.id&&x.warehouse_id===w.id))
+   missingLimits.push({product:p,warehouse:w});
+ }));
  const needsMap=new Map(),key=(p,w,u)=>p+'|'+w+'|'+u;
  const ensure=(p,w,u)=>{const k=key(p,w,u);if(!needsMap.has(k))needsMap.set(k,{p,w,u,confirmed:0,draft:0,min:0});return needsMap.get(k)};
  auditLimits.forEach(x=>ensure(x.product_id,x.warehouse_id,x.unit_id).min=Math.max(0,Number(x.minimum_quantity||0)));
@@ -1220,9 +1240,15 @@ async function renderFactoryOperationsReport(){
  const lowRows=low.map(z=>'<tr><td>'+esc(z.x.products?.name_ar||'—')+'</td><td>'+auditType(z.x.products?.product_type)+'</td><td>'+esc(z.x.warehouses?.name_ar||'—')+'</td><td>'+auditNum(z.current)+'</td><td>'+auditNum(z.x.minimum_quantity)+'</td><td>'+auditNum(Number(z.x.minimum_quantity)-z.current)+'</td></tr>').join('');
  const missingRows=missingLimits.map(x=>'<tr><td>'+esc(x.product.name_ar)+'</td><td>'+auditType(x.product.product_type)+'</td><td>'+esc(x.warehouse.name_ar)+'</td><td>'+esc(auditUnits.find(u=>u.id===x.product.base_unit_id)?.abbreviation||x.product.base_unit||'—')+'</td></tr>').join('');
  const needRows=needs.map(x=>'<tr><td>'+esc(x.product.name_ar)+'</td><td>'+auditType(x.product.product_type)+'</td><td>'+esc(x.warehouse.name_ar)+'</td><td>'+esc(x.unit.abbreviation||x.unit.name_ar)+'</td><td>'+auditNum(x.current)+'</td><td>'+auditNum(x.min)+'</td><td>'+auditNum(x.confirmed)+'</td><td>'+auditNum(x.draft)+'</td><td><b class="'+(x.suggested>0?'stock-low':'')+'">'+auditNum(x.suggested)+'</b></td><td><b class="'+(x.ifDraftsApproved>0?'stock-low':'')+'">'+auditNum(x.ifDraftsApproved)+'</b></td></tr>').join('');
- const positiveBalanceProducts=new Set(auditBalances.filter(x=>Number(x.quantity)>0).map(x=>x.product_id));
- const noStockFinished=auditProducts.filter(p=>p.product_type==='finished_product'&&!positiveBalanceProducts.has(p.id));
- const noStockRows=noStockFinished.map(p=>'<tr><td>'+esc(p.name_ar)+'</td><td>'+esc(p.sku||'—')+'</td><td>'+esc(p.base_unit||auditUnits.find(u=>u.id===p.base_unit_id)?.abbreviation||'—')+'</td></tr>').join('');
+ const finishedProducts=auditProducts.filter(p=>p.product_type==='finished_product');
+ const finishedStock=finishedProducts.map(p=>{
+  const unitId=p.base_unit_id;
+  const byWarehouse=auditWarehouses.map(w=>({warehouse:w,quantity:unitId?auditQty(p.id,w.id,unitId):0}));
+  const total=byWarehouse.reduce((sum,x)=>sum+x.quantity,0);
+  return {product:p,byWarehouse,total};
+ });
+ const noStockFinished=finishedStock.filter(x=>x.total<=0);
+ const finishedStockRows=finishedStock.map(x=>'<tr><td>'+esc(x.product.name_ar)+'</td><td>'+esc(x.product.sku||'—')+'</td>'+x.byWarehouse.map(v=>'<td>'+auditNum(v.quantity)+'</td>').join('')+'<td><b>'+auditNum(x.total)+'</b></td><td>'+(x.total>0?'يوجد رصيد':'لا يوجد رصيد موجب')+'</td></tr>').join('');
  const types=['raw_material','packaging_material','semi_finished','finished_product'].map(t=>{const p=auditProducts.filter(x=>x.product_type===t),b=auditBalances.filter(x=>p.some(y=>y.id===x.product_id)&&Number(x.quantity)!==0);return '<tr><td>'+auditType(t)+'</td><td>'+p.length+'</td><td>'+new Set(b.filter(x=>Number(x.quantity)>0).map(x=>x.product_id)).size+'</td><td>'+b.length+'</td></tr>'}).join('');
  const counts=auditCounts.slice(0,20).map(x=>'<tr><td>#'+esc(x.count_number)+'</td><td>'+esc(x.warehouses?.name_ar||'—')+'</td><td>'+esc(x.count_date)+'</td><td>'+(x.status==='posted'?'معتمد ومرحل':'مسودة')+'</td><td>'+esc(x.notes||'—')+'</td></tr>').join('');
  const confirmedOrders=auditProductionOrders.filter(x=>x.status!=='draft').length,draftOrders=auditProductionOrders.filter(x=>x.status==='draft').length;
@@ -1232,7 +1258,7 @@ async function renderFactoryOperationsReport(){
  '<div class="panel" style="margin-bottom:16px"><div class="panel-head"><h3>النواقص عن حد الأمان</h3><span>تنبيه توفير وليس عجز جرد</span></div><div class="table-wrap"><table><thead><tr><th>الصنف</th><th>النوع</th><th>المخزن</th><th>الرصيد</th><th>حد الأمان</th><th>الكمية للوصول للحد</th></tr></thead><tbody>'+(lowRows||'<tr><td colspan="6">لا توجد أصناف أقل من حدود الأمان المعرفة.</td></tr>')+'</tbody></table></div></div>'+
  '<div class="panel" style="margin-bottom:16px"><div class="panel-head"><h3>أصناف لم يُحدد لها حد أمان</h3><span>حسب كل صنف ومخزن نشط</span></div><div class="table-wrap"><table><thead><tr><th>الصنف</th><th>النوع</th><th>المخزن</th><th>الوحدة الأساسية</th></tr></thead><tbody>'+(missingRows||'<tr><td colspan="4">كل تركيبات الأصناف والمخازن النشطة لها حدود أمان معرفة.</td></tr>')+'</tbody></table></div><p style="font-size:11px;color:var(--muted)">عدم وجود حد أمان لا يعني أن المخزون كافٍ؛ أضف حدًا لكل صنف ومخزن مهم حتى تظهر تنبيهات النقص.</p></div>'+
  '<div class="panel" style="margin-bottom:16px"><div class="panel-head"><h3>احتياجات الإنتاج والتوفير المقترح</h3></div><div class="table-wrap"><table><thead><tr><th>المادة</th><th>النوع</th><th>مخزن الصرف</th><th>الوحدة</th><th>الرصيد</th><th>حد الأمان</th><th>احتياج معتمد / جارٍ متبقٍ</th><th>احتياج مسودات</th><th>توفير حالي مقترح</th><th>توفير لو اعتمدنا المسودات</th></tr></thead><tbody>'+(needRows||'<tr><td colspan="10">لا توجد احتياجات إنتاج أو حدود أمان مسجلة.</td></tr>')+'</tbody></table></div><p style="font-size:11px;line-height:1.9;color:var(--muted)">التوفير الحالي = حد الأمان + احتياج أوامر الإنتاج المعتمدة أو الجارية المتبقي بعد صرف الخامات − الرصيد الحالي، بحد أدنى صفر. التوفير عند اعتماد المسودات يضيف احتياج المسودات إلى الحساب للتخطيط فقط. عند بدء أمر الإنتاج يسجل النظام الكمية المصروفة في حقل الكمية الفعلية؛ لذلك لا يعيد التقرير احتساب الكمية المصروفة ضمن الاحتياج المتبقي. التقرير لا ينشئ فاتورة شراء ولا يغيّر المخزون.</p></div>'+
- '<div class="panel" style="margin-bottom:16px"><div class="panel-head"><h3>المنتجات التامة التي ليس لها رصيد موجب</h3><span>مراجعة الأصناف النشطة التي لا يظهر لها مخزون متاح</span></div><div class="table-wrap"><table><thead><tr><th>المنتج</th><th>كود الصنف</th><th>الوحدة الأساسية</th></tr></thead><tbody>'+(noStockRows||'<tr><td colspan="3">كل المنتجات التامة النشطة لها رصيد موجب مسجل.</td></tr>')+'</tbody></table></div><p style="font-size:11px;color:var(--muted)">ظهور المنتج هنا لا يعني وجود خطأ تلقائيًا؛ قد يكون لم يبدأ إنتاجه بعد أو لم يتم استلام إنتاجه في المخزن.</p></div>'+
+ '<div class="panel" style="margin-bottom:16px"><div class="panel-head"><h3>توزيع أرصدة المنتجات التامة على المخازن</h3><span>يعرض الرصيد في كل مخزن والإجمالي بالوحدة الأساسية</span></div><div class="table-wrap"><table><thead><tr><th>المنتج</th><th>كود الصنف</th>'+auditWarehouses.map(w=>'<th>'+esc(w.name_ar)+'</th>').join('')+'<th>الإجمالي</th><th>الحالة</th></tr></thead><tbody>'+(finishedStockRows||'<tr><td colspan="'+(4+auditWarehouses.length)+'">لا توجد منتجات تامة نشطة.</td></tr>')+'</tbody></table></div><p style="font-size:11px;color:var(--muted)">الأرصدة موزعة حسب المخزن، والإجمالي يجمع أرصدة الوحدة الأساسية فقط. عدم وجود رصيد موجب لا يعني وجود خطأ تلقائيًا؛ قد يكون المنتج لم يبدأ تصنيعه أو لم يتم استلام إنتاجه.</p></div>'+
  '<div class="panel"><div class="panel-head"><h3>سجل محاضر الجرد</h3><span>آخر 20 محضراً</span></div><div class="table-wrap"><table><thead><tr><th>رقم المحضر</th><th>المخزن</th><th>التاريخ</th><th>الحالة</th><th>ملاحظات</th></tr></thead><tbody>'+(counts||'<tr><td colspan="5">لا توجد محاضر جرد.</td></tr>')+'</tbody></table></div><p style="font-size:11px;color:var(--muted)">المسودة لا تغيّر الرصيد؛ المحضر المعتمد فقط يسجل فروق الجرد.</p></div>';
 }
 function printFactoryOperationsReport(){
