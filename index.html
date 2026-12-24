@@ -836,6 +836,10 @@ async function renderExpenses(){
  </div>
  <p style="font-size:10px;color:var(--muted);margin:10px 4px">احفظ المصروف أولاً، ثم استخدم «ترحيل محاسبي» لإنشاء القيد وحركة الخزنة تلقائياً. المصروف غير المدفوع يُسجل كمصروف مستحق دون خصم من الخزنة.</p>`;
  filterExpenses();
+ addPageSectionShortcuts([
+  {label:'تصنيفات المصروفات',heading:'تصنيفات المصروفات',id:'expenses-categories'},
+  {label:'سجل المصروفات',heading:'سجل المصروفات',id:'expenses-ledger'}
+ ]);
 }
 function paidAmount(id){return expensePayments.filter(p=>p.expense_id===id).reduce((sum,p)=>sum+Number(p.amount||0),0)}
 function openSettleExpenseModal(id){
@@ -921,17 +925,26 @@ function addPageSectionShortcuts(items){
  const root=document.getElementById('content');
  const head=root?.querySelector('.page-head');
  if(!root||!head)return;
+ root.querySelector('.page-shortcuts')?.remove();
  const nav=document.createElement('nav');
  nav.className='page-shortcuts';
  nav.setAttribute('aria-label','اختصارات داخل الصفحة');
  nav.innerHTML='<span class="page-shortcuts-label">انتقال سريع:</span>'+items.map((item,i)=>'<button type="button" class="page-shortcut" data-shortcut-index="'+i+'">'+item.label+'</button>').join('');
  items.forEach((item,i)=>{
-  const heading=[...root.querySelectorAll('.panel-head h3')].find(h=>h.textContent.trim()===item.heading);
+  const heading=[...root.querySelectorAll('.panel-head h3,.panel h3,.panel h2')].find(h=>h.textContent.trim()===item.heading);
   const panel=heading?.closest('.panel');
   if(panel){panel.id=item.id;nav.querySelector('[data-shortcut-index="'+i+'"]')?.addEventListener('click',()=>panel.scrollIntoView({behavior:'smooth',block:'start'}))}
   else nav.querySelector('[data-shortcut-index="'+i+'"]')?.remove();
  });
  if(nav.querySelectorAll('.page-shortcut').length)head.insertAdjacentElement('afterend',nav);
+}
+function addManualSectionShortcuts(){
+ const root=document.getElementById('content');
+ const head=root?.querySelector('.page-head');
+ if(!root||!head)return;
+ const panels=[...root.querySelectorAll('.panel')].filter(p=>p.querySelector('h3'));
+ const items=panels.map((p,i)=>({label:p.querySelector('h3').textContent.trim().replace(/^\\d+[.،]?\\s*/,''),heading:p.querySelector('h3').textContent.trim(),id:'manual-section-'+i}));
+ addPageSectionShortcuts(items);
 }
 
 async function renderInventory(){
@@ -1261,6 +1274,15 @@ async function renderFactoryOperationsReport(){
  '<div class="panel" style="margin-bottom:16px"><div class="panel-head"><h3>احتياجات الإنتاج والتوفير المقترح</h3></div><div class="table-wrap"><table><thead><tr><th>المادة</th><th>النوع</th><th>مخزن الصرف</th><th>الوحدة</th><th>الرصيد</th><th>حد الأمان</th><th>احتياج معتمد / جارٍ متبقٍ</th><th>احتياج مسودات</th><th>توفير حالي مقترح</th><th>توفير لو اعتمدنا المسودات</th></tr></thead><tbody>'+(needRows||'<tr><td colspan="10">لا توجد احتياجات إنتاج أو حدود أمان مسجلة.</td></tr>')+'</tbody></table></div><p style="font-size:11px;line-height:1.9;color:var(--muted)">التوفير الحالي = حد الأمان + احتياج أوامر الإنتاج المعتمدة أو الجارية المتبقي بعد صرف الخامات − الرصيد الحالي، بحد أدنى صفر. التوفير عند اعتماد المسودات يضيف احتياج المسودات إلى الحساب للتخطيط فقط. عند بدء أمر الإنتاج يسجل النظام الكمية المصروفة في حقل الكمية الفعلية؛ لذلك لا يعيد التقرير احتساب الكمية المصروفة ضمن الاحتياج المتبقي. التقرير لا ينشئ فاتورة شراء ولا يغيّر المخزون.</p></div>'+
  '<div class="panel" style="margin-bottom:16px"><div class="panel-head"><h3>توزيع أرصدة المنتجات التامة على المخازن</h3><span>يعرض الرصيد في كل مخزن والإجمالي بالوحدة الأساسية</span></div><div class="table-wrap"><table><thead><tr><th>المنتج</th><th>كود الصنف</th>'+auditWarehouses.map(w=>'<th>'+esc(w.name_ar)+'</th>').join('')+'<th>الإجمالي</th><th>الحالة</th></tr></thead><tbody>'+(finishedStockRows||'<tr><td colspan="'+(4+auditWarehouses.length)+'">لا توجد منتجات تامة نشطة.</td></tr>')+'</tbody></table></div><p style="font-size:11px;color:var(--muted)">الأرصدة موزعة حسب المخزن، والإجمالي يجمع أرصدة الوحدة الأساسية فقط. عدم وجود رصيد موجب لا يعني وجود خطأ تلقائيًا؛ قد يكون المنتج لم يبدأ تصنيعه أو لم يتم استلام إنتاجه.</p></div>'+
  '<div class="panel"><div class="panel-head"><h3>سجل محاضر الجرد</h3><span>آخر 20 محضراً</span></div><div class="table-wrap"><table><thead><tr><th>رقم المحضر</th><th>المخزن</th><th>التاريخ</th><th>الحالة</th><th>ملاحظات</th></tr></thead><tbody>'+(counts||'<tr><td colspan="5">لا توجد محاضر جرد.</td></tr>')+'</tbody></table></div><p style="font-size:11px;color:var(--muted)">المسودة لا تغيّر الرصيد؛ المحضر المعتمد فقط يسجل فروق الجرد.</p></div>';
+ addPageSectionShortcuts([
+  {label:'ملخص النواقص',heading:'النواقص التي تحتاج توفير',id:'audit-shortages'},
+  {label:'حدود الأمان',heading:'تحديد حد الأمان لصنف',id:'audit-minimums'},
+  {label:'محضر جرد فعلي',heading:'إنشاء محضر جرد فعلي',id:'audit-count-create'},
+  {label:'شرح فروق الجرد',heading:'الفرق بين النقص والجرد الفعلي',id:'audit-difference-help'},
+  {label:'احتياجات الشراء والإنتاج',heading:'احتياجات الشراء المرتبطة بالإنتاج',id:'audit-procurement'},
+  {label:'التقرير التشغيلي',heading:'التقرير التشغيلي الشامل',id:'audit-operations-report'},
+  {label:'توزيع المنتجات التامة',heading:'توزيع أرصدة المنتجات التامة على المخازن',id:'audit-finished-stock'}
+ ]);
 }
 function printFactoryOperationsReport(){
  const root=document.getElementById('content'),head=root.querySelector('.page-head');
@@ -1337,6 +1359,7 @@ function renderManual(){
 <div class="panel" style="margin-bottom:14px"><h3>مراجعة المخزون والأصناف قبل التسجيل</h3><ul style="line-height:2.1;padding-right:22px"><li>بطاقة الصنف في «المنتجات والخامات» تعريف للصنف وليست رصيداً مخزنياً. الرصيد الفعلي يظهر من حركات المخزون في المخزن المحدد.</li><li>قبل اعتبار صنف متاحاً للبيع أو التصنيع، راجع رصيده في المخزن الصحيح ووحدة القياس المستخدمة.</li><li>لا تحذف صنفاً مرتبطاً بفواتير أو حركات أو وصفات إذا كان الحذف سيؤدي إلى فقدان الترابط التاريخي؛ استخدم الأرشفة لإيقاف استخدام الصنف مع الاحتفاظ بسجله متى كان ذلك متاحاً.</li><li>عند وجود أكثر من مخزن، راجع رصيد الصنف في كل مخزن على حدة؛ لا تفترض أن إجمالي المخزون موجود كله في مكان واحد.</li></ul></div>
 <div class="panel" style="margin-bottom:14px"><h3>الخزائن ومتابعة النقدية</h3><ol style="line-height:2.1;padding-right:22px"><li>راجع قسم «الحسابات والقيود» وإعدادات الحسابات المالية للتأكد من وجود خزنة المصنع وخزنة الفرع والحسابات البنكية المطلوبة.</li><li>عند تسجيل قبض أو صرف، اختر الخزنة أو البنك الذي تحركت منه أو إليه النقود فعلياً، وليس مجرد مركز النشاط المرتبط بالفاتورة.</li><li>افصل بين حركة المصنع وحركة الفرع عند التسجيل والمراجعة، ثم راجع أرصدة كل خزنة وحركاتها بصورة مستقلة.</li><li>لا تسجل تحصيلاً أو دفعة في الخزنة إذا لم تحدث فعلياً، ولا تكرر تسجيل دفعة سبق ربطها بفاتورة أو مصروف.</li></ol></div>
 <div class="demo-notice"><b>قاعدة تشغيل أساسية:</b> «حفظ كمسودة» ليس هو «الترحيل». راجع المستند قبل الترحيل؛ لأن الترحيل هو الخطوة التي تنفذ أثره على المخزون والحسابات في العمليات الموضحة أعلاه.</div>`;
+ addManualSectionShortcuts();
 }
 
 function typeName(t){return ({finished:'منتج نهائي',raw:'خامة',pack:'تعبئة وتغليف',semi:'نصف مصنع'})[t]||t}
@@ -1623,6 +1646,16 @@ async function renderEmployees(){const root=document.getElementById('content');r
  <div class="panel admin-only" style="margin-bottom:16px"><div class="panel-head"><h3>إنشاء كشف رواتب</h3><span>يحسب الأجور والحضور والخصومات والأقساط المستحقة تلقائياً</span></div><form onsubmit="createPayrollPeriod(event)"><div class="form-grid"><div class="field"><label>اسم الفترة</label><input id="payPeriodName" required placeholder="مثلاً رواتب ديسمبر 2026"></div><div class="field"><label>تاريخ البداية</label><input id="payStart" type="date" required></div><div class="field"><label>تاريخ النهاية</label><input id="payEnd" type="date" required></div><div class="field"><label>تاريخ الصرف المخطط</label><input id="payDate" type="date"></div></div><div class="modal-actions"><button class="btn btn-primary" type="submit">حساب وإنشاء كشف الرواتب</button></div></form></div>
  <div class="panel"><div class="panel-head"><h3>كشوف الرواتب</h3><span>${payrollPeriods.length} فترة</span></div>${payrollPeriods.length?payrollPeriods.map(period=>{const details=payrollDetails.filter(d=>d.payroll_period_id===period.id);const total=details.reduce((s,d)=>s+Number(d.net_amount),0);return `<div style="border:1px solid var(--line);border-radius:12px;padding:14px;margin:10px 0"><div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center"><div><b>${esc(period.period_name)}</b><div style="font-size:10px;color:var(--muted)">${period.start_date} إلى ${period.end_date} · ${details.length} موظف · إجمالي ${total.toLocaleString('en-US',{maximumFractionDigits:2})} جنيه</div></div><div><span class="status ${period.status==='paid'?'paid':'pending'}">${({draft:'مسودة',calculated:'محسوب',approved:'معتمد',paid:'مدفوع',cancelled:'ملغي'})[period.status]||period.status}</span> ${period.status==='calculated'&&currentProfile?.role==='admin'?`<button class="tiny-btn" onclick="approvePayroll('${period.id}')">اعتماد</button>`:''}</div></div><div class="table-wrap" style="margin-top:10px"><table><thead><tr><th>الموظف</th><th>أساسي</th><th>إضافي</th><th>بالقطعة</th><th>مكافآت</th><th>خصومات أخرى</th><th>خصم سلفة/قرض</th><th>صافي</th><th>حالة الدفع</th><th>الإجراء</th></tr></thead><tbody>${details.map(d=>{const paid=employeePayments.filter(x=>x.payroll_detail_id===d.id).reduce((s,x)=>s+Number(x.amount),0),remaining=Math.max(0,Number(d.net_amount)-paid);return `<tr><td>${esc(staffName(d.employee_id))}</td><td>${Number(d.basic_salary).toLocaleString('en-US')}</td><td>${Number(d.overtime_amount).toLocaleString('en-US')}</td><td>${Number(d.piecework_amount).toLocaleString('en-US')}</td><td>${Number(d.bonuses).toLocaleString('en-US')}</td><td>${Number(d.deductions).toLocaleString('en-US')}</td><td>${Number(d.advance_deduction||0).toLocaleString('en-US')}</td><td><b>${Number(d.net_amount).toLocaleString('en-US')}</b></td><td>${d.payment_status==='paid'?'مدفوع':d.payment_status==='partially_paid'?'جزئي':'غير مدفوع'}</td><td>${['approved','paid'].includes(period.status)&&remaining>0&&currentProfile?.role==='admin'?`<button class="tiny-btn" onclick="payEmployee('${d.id}',${remaining})">صرف</button>`:'—'}</td></tr>`}).join('')||'<tr><td colspan="10">لا توجد تفاصيل.</td></tr>'}</tbody></table></div></div>`}).join(''):`<div class="empty-state">لم يتم إنشاء كشوف رواتب بعد.</div>`}</div>
  <p style="font-size:10px;color:var(--muted);margin:10px 4px">ملاحظة حسابية: الرواتب الشهرية والأسبوعية تُحسب بالتناسب مع طول الفترة وتُخصم الغيابات المسجلة؛ اليومية تعتمد على أيام الحضور؛ الساعة على الساعات؛ والقطعة على سجلات إنتاج الموظف. مراجعة الأرقام قبل الاعتماد ضرورية. أجور العمالة المباشرة تُسجل حالياً على حساب مصروف الأجور المباشرة، ولم تُوزّع بعد على تكلفة أوامر الإنتاج.</p>`;
+ addPageSectionShortcuts([
+  {label:'إضافة موظف',heading:'إضافة موظف',id:'employees-add'},
+  {label:'اتفاق الأجر',heading:'اتفاق الأجر',id:'employees-agreements'},
+  {label:'الحضور والانصراف',heading:'تسجيل الحضور والانصراف',id:'employees-attendance'},
+  {label:'إنتاج القطعة',heading:'إنتاج العامل بنظام القطعة',id:'employees-piecework'},
+  {label:'السلف والقروض',heading:'سُلف وقروض العاملين',id:'employees-advances'},
+  {label:'الإضافات والخصومات',heading:'إضافات وخصومات',id:'employees-adjustments'},
+  {label:'إنشاء كشف الرواتب',heading:'إنشاء كشف رواتب',id:'employees-payroll-create'},
+  {label:'كشوف الرواتب',heading:'كشوف الرواتب',id:'employees-payroll'}
+ ]);
 }
 
 async function renderProducts(){
