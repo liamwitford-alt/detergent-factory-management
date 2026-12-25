@@ -1432,9 +1432,9 @@ function addBomComponentRow(){
  <div class="field"><label>نسبة الهالك %</label><input class="bom-component-waste" type="number" min="0" max="100" step="0.01" value="0"></div>
  <div class="field full" style="border-top:1px solid var(--line);padding-top:10px"><b>كميات مستويات الجودة</b><small style="display:block;color:var(--muted)">اكتب كمية مستقلة لكل مستوى، أو اختَر النسبة من الكمية الأساسية.</small></div>
  <div class="field"><label>طريقة الحساب</label><select class="bom-component-variant-mode" onchange="updateBomVariantMode(this)"><option value="absolute">كمية فعلية مستقلة</option><option value="percentage">نسبة من الكمية الأساسية %</option></select></div>
- <div class="field"><label class="bom-popular-label">الشعبي</label><input class="bom-component-popular" type="number" min="0.000001" step="any" placeholder="اختياري"></div>
- <div class="field"><label class="bom-premium-label">الممتاز</label><input class="bom-component-premium" type="number" min="0.000001" step="any" placeholder="اختياري"></div>
- <div class="field"><label class="bom-company-label">الشركة</label><input class="bom-component-company" type="number" min="0.000001" step="any" placeholder="اختياري"></div>
+ <div class="field"><label class="bom-popular-label">الشعبي</label><input class="bom-component-popular" type="number" min="0" step="any" placeholder="اختياري"></div>
+ <div class="field"><label class="bom-premium-label">الممتاز</label><input class="bom-component-premium" type="number" min="0" step="any" placeholder="اختياري"></div>
+ <div class="field"><label class="bom-company-label">الشركة</label><input class="bom-component-company" type="number" min="0" step="any" placeholder="اختياري"></div>
  <div class="field"><label>الوحدة الأساسية للمخزون</label><input class="bom-component-unit-label" disabled value="تحدد تلقائياً"></div>
  <div class="field full"><button type="button" class="btn btn-light" onclick="this.closest('.bom-component-row').remove()">إزالة المكون ×</button></div>`;
  host.appendChild(row);
