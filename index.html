@@ -745,6 +745,21 @@ async function loadPurchases(){
 }
 let purchaseSuppliers=[];
 function purchaseTotals(id){const gross=purchaseInvoiceItems.filter(x=>x.purchase_invoice_id===id).reduce((a,x)=>a+Math.max(0,Number(x.quantity||0)*Number(x.unit_price||0)-Number(x.discount_amount||0)),0);const paid=purchasePaymentRows.filter(x=>x.purchase_invoice_id===id).reduce((a,x)=>a+Number(x.amount||0),0);return {gross,paid,remaining:Math.max(0,gross-paid)}}
+async function renderPurchasePriceAlerts(root){
+ if(!currentProfile?.id)return;
+ const {data,error}=await supabaseClient.from('notifications')
+  .select('id,title,message,is_read,created_at')
+  .eq('user_id',currentProfile.id)
+  .eq('reference_type','purchase_price_change')
+  .order('created_at',{ascending:false}).limit(20);
+ if(error){console.warn('Purchase price alerts:',error.message);return}
+ const rows=data||[],unread=rows.filter(x=>!x.is_read).length;
+ const html=`<div class="panel" style="margin-bottom:16px;border-inline-start:4px solid var(--amber)">
+  <div class="panel-head"><h3>تنبيهات تغيّر أسعار الشراء</h3><span>${unread} تنبيه غير مقروء · آخر ${rows.length} تنبيه</span></div>
+  ${rows.length?`<div class="table-wrap"><table><thead><tr><th>التنبيه</th><th>التفاصيل</th><th>التاريخ</th><th>الحالة</th></tr></thead><tbody>${rows.map(x=>`<tr><td><b>${esc(x.title)}</b></td><td>${esc(x.message)}</td><td>${esc(new Date(x.created_at).toLocaleString('ar-EG'))}</td><td><span class="status ${x.is_read?'paid':'pending'}">${x.is_read?'مقروء':'جديد'}</span></td></tr>`).join('')}</tbody></table></div>`:'<div class="empty-state">لا توجد تنبيهات تغيّر أسعار حتى الآن. سيظهر التنبيه عند ترحيل فاتورة شراء بسعر مختلف عن آخر سعر مسجل للصنف.</div>'}
+ </div>`;
+ const firstPanel=root.querySelector('.panel');if(firstPanel)firstPanel.insertAdjacentHTML('beforebegin',html);
+}
 async function renderPurchases(){
  const root=document.getElementById('content');root.innerHTML='<div class="page-head"><div><h1>المشتريات</h1><p>جارٍ تحميل فواتير الموردين...</p></div></div>';
  try{await loadPurchases()}catch(e){root.innerHTML=`<div class="page-head"><div><h1>المشتريات</h1><p>تعذر تحميل البيانات.</p></div><button class="btn btn-light" onclick="renderPurchases()">إعادة المحاولة</button></div><div class="page-placeholder">${esc(e.message)}</div>`;return}
@@ -753,6 +768,7 @@ async function renderPurchases(){
  <div class="stats"><div class="stat"><div class="stat-top"><span>إجمالي الفواتير</span><span class="stat-icon">▤</span></div><strong>${purchaseInvoices.length}</strong><small>كل الفواتير المسجلة</small></div><div class="stat"><div class="stat-top"><span>مسودات</span><span class="stat-icon">✎</span></div><strong>${draft}</strong><small>لم تؤثر على المخزون بعد</small></div><div class="stat"><div class="stat-top"><span>فواتير مرحّلة</span><span class="stat-icon">✓</span></div><strong>${posted}</strong><small>تم تحديث المخزون والحسابات</small></div><div class="stat"><div class="stat-top"><span>المتبقي للموردين</span><span class="stat-icon">ج</span></div><strong style="font-size:20px">${money(due)}</strong><small>إجمالي المستحق على الفواتير المرحلة</small></div></div>
  <div class="panel"><div class="panel-head"><h3>فواتير المشتريات</h3><span>البحث ومراجعة الفواتير وحالات الترحيل</span></div><div class="products-toolbar"><input class="searchbox" id="purchaseSearch" placeholder="ابحث برقم الفاتورة أو المورد..." oninput="filterPurchaseInvoices()"><select class="filter-select" id="purchaseStatusFilter" onchange="filterPurchaseInvoices()"><option value="all">كل الحالات</option><option value="draft">مسودة</option><option value="posted">مرحّلة</option></select></div><div class="table-wrap"><table><thead><tr><th>رقم الفاتورة</th><th>المورد</th><th>التاريخ</th><th>الإجمالي</th><th>المدفوع</th><th>المتبقي</th><th>الحالة</th><th>الإجراءات</th></tr></thead><tbody id="purchaseInvoicesBody"></tbody></table></div></div>
  <p style="font-size:11px;color:var(--muted);margin:10px 4px">الفاتورة تُحفظ كمسودة أولاً. الترحيل عملية نهائية تضيف الكميات للمخزون وتنشئ قيداً محاسبياً، ولا يمكن تعديل الفاتورة بعد ترحيلها.</p>`;
+ await renderPurchasePriceAlerts(root);
  filterPurchaseInvoices();
  await renderPurchaseReturnsPanel();
  addPageSectionShortcuts([
