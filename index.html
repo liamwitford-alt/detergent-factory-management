@@ -593,22 +593,15 @@ async function initializeSupabase(){
   const {data:{session},error}=await supabaseClient.auth.getSession();
   if(error) throw error;
 
-  // Register the listener after the initial session lookup. Defer work outside
-  // the auth callback to avoid holding Supabase's internal auth lock.
-  supabaseClient.auth.onAuthStateChange((event,newSession)=>{
-   const version=++authEventVersion;
+  // Session refresh is handled internally by Supabase. Do not rerun
+  // profile validation/navigation on TOKEN_REFRESHED: that would reset the
+  // active screen while the user is working. Login and initial-session
+  // validation are handled explicitly below.
+  supabaseClient.auth.onAuthStateChange((event)=>{
    if(event==='SIGNED_OUT'){
     showLogin();
     status.textContent='لم يتم تسجيل الدخول';
     status.className='connection-status';
-    return;
-   }
-   if((event==='SIGNED_IN'||event==='TOKEN_REFRESHED')&&newSession?.user){
-    Promise.resolve().then(async()=>{
-     if(version!==authEventVersion)return;
-     try{await loadAndValidateProfile(newSession.user)}
-     catch(err){console.error('Profile validation failed:',err);await rejectCurrentSession(err.message)}
-    });
    }
   });
 
